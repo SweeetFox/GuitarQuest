@@ -1,0 +1,144 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:          # adds a "Run workflow" button on the Actions tab
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build GuitarQuest.ipa
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build app (unsigned, for iPhone)
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project GuitarQuest.xcodeproj \
+            -scheme GuitarQuest \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build 2>&1 | tee build/xcodebuild.log
+
+      - name: Show compiler errors (copy these back to the assistant)
+        if: failure()
+        run: |
+          LOG=build/xcodebuild.log
+          if [ ! -f "$LOG" ]; then echo "No build log; the failure happened before compiling."; exit 0; fi
+          ERRORS=$(grep -E "(error:|fatal error:|\*\* BUILD FAILED)" "$LOG" | sed -E "s|^.*/GuitarQuest/GuitarQuest/|GuitarQuest/|" | sort -u | head -150 || true)
+          echo "=================== COPY EVERYTHING BETWEEN THE LINES ==================="
+          echo "$ERRORS"
+          echo "---------------------- context around the first errors ------------------"
+          grep -n -B2 -A4 " error: " "$LOG" | head -200 || true
+          echo "========================================================================="
+          {
+            echo "## ❌ Build failed: compiler errors"
+            echo '```'
+            echo "$ERRORS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          APP="build/DerivedData/Build/Products/Release-iphoneos/GuitarQuest.app"
+          test -d "$APP" || { echo "GuitarQuest.app not found"; exit 1; }
+          if [ -d "$APP/ru.lproj" ] && [ -d "$APP/en.lproj" ]; then
+            echo "✅ English and Russian strings are compiled into the app"
+          else
+            echo "::warning::en.lproj/ru.lproj missing from the app. In-app language switching will fall back to English."
+          fi
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$APP/Info.plist"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../../GuitarQuest.ipa Payload)
+          ls -lh GuitarQuest.ipa
+          {
+            echo "## ✅ GuitarQuest.ipa built"
+            echo "Download **GuitarQuest-ipa** from the Artifacts section below, unzip it, and drag GuitarQuest.ipa into Sideloadly."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GuitarQuest-ipa
+          path: GuitarQuest.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload full build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  unit-tests:
+    name: Unit tests (simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    continue-on-error: true   # a failing test never blocks the IPA
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - run: brew install xcodegen
+
+      - run: xcodegen generate --spec project.yml
+
+      - name: Run tests
+        run: |
+          set -o pipefail
+          mkdir -p build
+          UDID=$(xcrun simctl list devices available --json | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          print(next(d['udid'] for runtime, items in devices.items() if 'iOS' in runtime
+                     for d in items if d['name'].startswith('iPhone')))
+          ")
+          echo "Using simulator $UDID"
+          xcodebuild test \
+            -project GuitarQuest.xcodeproj \
+            -scheme GuitarQuest \
+            -destination "id=$UDID" \
+            -derivedDataPath build/TestData \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/test.log
+
+      - name: Show failing tests
+        if: failure()
+        run: |
+          echo "=================== COPY EVERYTHING BETWEEN THE LINES ==================="
+          grep -E "(error:|failed \(|XCTAssert|Test Case .* failed)" build/test.log | sort -u | head -150 || true
+          echo "========================================================================="

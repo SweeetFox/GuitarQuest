@@ -1,0 +1,108 @@
+import Accelerate
+
+struct PitchEstimate: Sendable, Equatable {
+    let frequency: Double
+    /// 1 − CMNDF value at the chosen lag (1 = perfectly periodic).
+    let confidence: Double
+    let rms: Float
+}
+
+/// YIN fundamental-frequency estimator (de Cheveigné & Kawahara, 2002).
+///
+/// The difference function uses the identity d(τ) = e₀ + e_τ − 2·r(τ):
+/// the autocorrelation r(τ) comes from one `vDSP_conv` call, and the energies from a running sum of squares.
+/// For 48 kHz input with a 60 Hz floor (low enough for Drop D and below), one frame is ~2850 samples (~60 ms).
+final class YINPitchDetector {
+    let sampleRate: Double
+    let windowSize: Int
+    let maxLag: Int
+    let minLag: Int
+    /// CMNDF threshold. Lower values are stricter and cause fewer octave errors.
+    var threshold: Float = 0.12
+    /// Frames quieter than this (≈ −50 dBFS) are treated as silence.
+    var silenceRMS: Float = 0.003
+
+    var frameSize: Int { windowSize + maxLag }
+
+    private var correlation: [Float]
+    private var squares: [Float]
+    private var cumulative: [Double]
+    private var cmnd: [Float]
+
+    init(sampleRate: Double, minFrequency: Double = 60, maxFrequency: Double = 1_400) {
+        self.sampleRate = sampleRate
+        maxLag = Int((sampleRate / minFrequency).rounded(.up)) + 2
+        minLag = max(2, Int((sampleRate / maxFrequency).rounded(.down)))
+        // Integration window ≥ 2.5 periods of the lowest note, rounded up to a power of two.
+        windowSize = 1 << Int(log2(Double(maxLag) * 2.5).rounded(.up))
+        correlation = [Float](repeating: 0, count: maxLag)
+        squares = [Float](repeating: 0, count: windowSize + maxLag)
+        cumulative = [Double](repeating: 0, count: windowSize + maxLag + 1)
+        cmnd = [Float](repeating: 1, count: maxLag)
+    }
+
+    func estimate(_ frame: [Float]) -> PitchEstimate? {
+        guard frame.count >= frameSize else { return nil }
+        let w = windowSize
+        let lags = maxLag
+        let total = w + lags
+
+        var rms: Float = 0
+        vDSP_rmsqv(frame, 1, &rms, vDSP_Length(w))
+        guard rms >= silenceRMS else { return nil }
+
+        // r(τ) = Σ_{j<W} x[j]·x[j+τ]   for τ in 0..<lags
+        frame.withUnsafeBufferPointer { x in
+            correlation.withUnsafeMutableBufferPointer { r in
+                vDSP_conv(x.baseAddress!, 1, x.baseAddress!, 1, r.baseAddress!, 1, vDSP_Length(lags), vDSP_Length(w))
+            }
+        }
+
+        // Prefix sums of x² give every window energy e_τ = Σ_{j<W} x[j+τ]² in O(1).
+        vDSP_vsq(frame, 1, &squares, 1, vDSP_Length(total))
+        cumulative[0] = 0
+        for i in 0..<total { cumulative[i + 1] = cumulative[i] + Double(squares[i]) }
+        let e0 = cumulative[w]
+
+        // Cumulative mean normalized difference d'(τ).
+        cmnd[0] = 1
+        var running: Double = 0
+        for tau in 1..<lags {
+            let eTau = cumulative[tau + w] - cumulative[tau]
+            let d = max(0, e0 + eTau - 2 * Double(correlation[tau]))
+            running += d
+            cmnd[tau] = running > 0 ? Float(d * Double(tau) / running) : 1
+        }
+
+        // Absolute threshold: take the first dip under the threshold, then walk down to its local minimum.
+        var best = -1
+        var tau = minLag
+        while tau < lags - 1 {
+            if cmnd[tau] < threshold {
+                while tau + 1 < lags - 1 && cmnd[tau + 1] < cmnd[tau] { tau += 1 }
+                best = tau
+                break
+            }
+            tau += 1
+        }
+        if best < 0 {
+            // No clear dip, so fall back to the global minimum, but only if the signal is still fairly periodic.
+            var minValue = Float.greatestFiniteMagnitude
+            for t in minLag..<(lags - 1) where cmnd[t] < minValue {
+                minValue = cmnd[t]
+                best = t
+            }
+            guard minValue < 0.3 else { return nil }
+        }
+        guard best > 0, best < lags - 1 else { return nil }
+
+        // Parabolic interpolation gives sub-sample lag precision (needed for ±1 cent accuracy).
+        let a = cmnd[best - 1], b = cmnd[best], c = cmnd[best + 1]
+        let denominator = a - 2 * b + c
+        let shift = abs(denominator) > 1e-9 ? 0.5 * (a - c) / denominator : 0
+        let period = Double(best) + Double(max(-1, min(1, shift)))
+        guard period > 0 else { return nil }
+
+        return PitchEstimate(frequency: sampleRate / period, confidence: Double(max(0, 1 - b)), rms: rms)
+    }
+}
