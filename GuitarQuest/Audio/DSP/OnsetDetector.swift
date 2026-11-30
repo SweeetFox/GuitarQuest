@@ -3,8 +3,10 @@ import Accelerate
 /// Strum onset detector: log-spectral flux against the frame `lag` hops back, an adaptive median threshold,
 /// and an energy-rise gate.
 ///
-/// Tuned in simulation over loud, quiet and noisy-room strums, including up-strums and re-strikes of the same
-/// chord: 47/48 detected, no false triggers, mean timing error +2 ms. Two details matter:
+/// First tuned in simulation over loud, quiet and noisy-room strums, including up-strums and re-strikes of the same
+/// chord (47/48 detected, no false triggers, mean timing error +2 ms). `energyRise` has since been raised from 1.1
+/// to 1.3 to reject swelling speaker bleed, and the final strum/no-strum decision is made in `StrumDetector`.
+/// Two details matter:
 /// • Comparing with the spectrum 3 hops (~15 ms) back, not the previous frame: a strum spreads over ~50 ms of
 ///   strings, so frame-to-frame changes are too small to stand out.
 /// • Reporting the first frame that crosses the threshold, not the flux peak: the peak lands on a later string
@@ -20,8 +22,9 @@ final class SpectralFluxOnsetDetector {
     var delta: Float = 0.002
     /// Absolute gate: frames quieter than this (≈ −50 dBFS) never trigger.
     var noiseGateRMS: Float = 0.003
-    /// Frame energy must exceed the recent minimum by this factor. This rejects flux spikes in steady noise.
-    var energyRise: Float = 1.1
+    /// Frame energy must exceed the minimum of the last ~20 ms by this factor (a sudden upward jump, ≈ 2.3 dB).
+    /// This rejects flux spikes in steady noise and in sustained or slowly swelling audio.
+    var energyRise: Float = 1.3
     /// Ignore re-triggers within this time. A single strum smears over ~50 ms.
     var minimumInterOnset: Double = 0.07
 
@@ -39,6 +42,8 @@ final class SpectralFluxOnsetDetector {
     private var rmsHistory: [Float] = []
     private var framesSeen = 0
     private var lastOnsetStart = Int.min / 2
+    /// RMS of the most recent frame passed to `process`.
+    private(set) var lastFrameRMS: Float = 0
 
     init(sampleRate: Double, frameSize: Int = 1024, hop: Int = 256) {
         self.sampleRate = sampleRate
@@ -61,6 +66,7 @@ final class SpectralFluxOnsetDetector {
 
         var rms: Float = 0
         vDSP_rmsqv(frame, 1, &rms, vDSP_Length(frame.count))
+        lastFrameRMS = rms
         defer {
             spectra.append(logSpectrum)
             if spectra.count > lag { spectra.removeFirst() }

@@ -105,7 +105,7 @@ struct ChordHighwayView: View {
         }
         .sheet(isPresented: $showSettings) {
             PlayerSettingsSheet(session: session)
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
         }
     }
 
@@ -136,7 +136,11 @@ struct ChordHighwayView: View {
         if session.microphoneDenied {
             InfoPill(systemImage: "mic.slash.fill", text: loc.t("player.noMic"), tone: .coral)
         } else if session.speakerWarning {
-            InfoPill(systemImage: "headphones", text: loc.t("player.headphones"), tone: .blue)
+            if session.echoCancellationActive {
+                InfoPill(systemImage: "speaker.wave.2.fill", text: loc.t("player.echoCancel"), tone: .blue)
+            } else {
+                InfoPill(systemImage: "headphones", text: loc.t("player.headphones"), tone: .blue)
+            }
         }
         if mode.song.tuningID != Tuning.standard.id {
             InfoPill(systemImage: "tuningfork",
@@ -188,6 +192,10 @@ struct ChordHighwayView: View {
 
     private func controls(_ session: PlayAlongSession) -> some View {
         VStack(spacing: 12) {
+            if session.gradingEnabled {
+                // Its own view, so 47 meter updates per second only redraw the bar, not the whole screen.
+                StrumMeterBar(session: session, label: loc.t("audio.strumMeter"))
+            }
             HStack(spacing: 10) {
                 Image(systemName: "tortoise.fill").foregroundStyle(.white.opacity(0.6))
                 Slider(value: $tempo, in: 0.5...1, step: 0.05) { editing in
@@ -425,12 +433,56 @@ struct InfoPill: View {
     }
 }
 
-/// Latency calibration and detector info.
+/// Live "Input signal vs. strum threshold" bar above the transport controls. The bar turns green above the white
+/// line, and the dot blinks for every strum the detector accepts. Sitting still should keep the bar below the line.
+private struct StrumMeterBar: View {
+    let session: PlayAlongSession
+    let label: String
+    @State private var lit = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(.white.opacity(0.7))
+            InputLevelMeter(level: session.inputMeter, threshold: session.thresholdMeter, height: 8,
+                            track: .white.opacity(0.15), marker: .white)
+            Circle()
+                .fill(lit ? Tone.green.face : Color.white.opacity(0.2))
+                .frame(width: 10, height: 10)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(label))
+        .onChange(of: session.acceptedStrums) { _, _ in
+            lit = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(160))
+                lit = false
+            }
+        }
+    }
+}
+
+/// Mic sensitivity, latency calibration and detector info.
 private struct PlayerSettingsSheet: View {
     let session: PlayAlongSession
     @Environment(LocalizationManager.self) private var loc
 
     var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                MicSensitivityControl(title: loc.t("audio.sensitivity"), hint: loc.t("audio.sensitivityHint.player"),
+                                      value: session.micSensitivity, level: session.inputMeter,
+                                      threshold: session.thresholdMeter) { session.setMicSensitivity($0) }
+                    .tactileCard()
+                calibration
+            }
+            .padding(24)
+        }
+        .background(Palette.background)
+    }
+
+    private var calibration: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(loc.t("player.calibration"))
                 .font(AppFont.title)
@@ -451,9 +503,6 @@ private struct PlayerSettingsSheet: View {
                     .buttonStyle(TactileIconButtonStyle(size: 44))
             }
             .tactileCard()
-            Spacer()
         }
-        .padding(24)
-        .background(Palette.background)
     }
 }

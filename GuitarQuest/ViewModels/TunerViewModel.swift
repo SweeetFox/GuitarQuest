@@ -30,7 +30,9 @@ final class TunerViewModel {
     nonisolated static let releaseCents: Double = 7
     /// Must stay within ±3 ¢ this long before we call it "in tune" (no flicker).
     nonisolated static let holdTime: TimeInterval = 0.35
-    nonisolated static let minimumConfidence: Double = 0.85
+    /// Distant playing has more room reverb in it, so periodicity is a little lower than right at the strings.
+    /// The 5-frame median below removes the occasional bad frame this lets through.
+    nonisolated static let minimumConfidence: Double = 0.8
     private static let referenceKey = "tuner.referenceA4"
     private static let tuningKey = "tuner.tuningID"
 
@@ -44,6 +46,11 @@ final class TunerViewModel {
     private(set) var isInTune = false
     private(set) var tunedStrings: Set<Int> = []
     private(set) var referenceA4: Double
+    /// Mic Boost / Sensitivity slider value (0…1).
+    private(set) var sensitivity: Double = MicSensitivity.stored
+    /// Input meter, 0…1 on a dBFS scale: current level and the gate it must cross.
+    private(set) var inputLevel: Double = 0
+    private(set) var gateLevel: Double = 0
 
     @ObservationIgnored private let engine = TunerEngine()
     @ObservationIgnored private var recentFrequencies: [Double] = []
@@ -75,9 +82,10 @@ final class TunerViewModel {
         }
         do {
             try AudioSessionManager.shared.configure(for: .tuner)
-            engine.onPitch = { [weak self] estimate in
-                Task { @MainActor in self?.handle(estimate) }
+            engine.onFrame = { [weak self] frame in
+                Task { @MainActor in self?.handle(frame) }
             }
+            engine.setSensitivity(sensitivity)
             try engine.start()
             Haptics.prepare()
             status = .listening
@@ -89,7 +97,8 @@ final class TunerViewModel {
     func stop() {
         wantsToRun = false
         engine.stop()
-        engine.onPitch = nil
+        engine.onFrame = nil
+        inputLevel = 0
         if status == .listening {
             status = .idle
             AudioSessionManager.shared.deactivate()
@@ -129,7 +138,23 @@ final class TunerViewModel {
         resetSignal()
     }
 
+    /// Live slider updates; persisted for the Tuner and Song Play.
+    func setSensitivity(_ value: Double) {
+        sensitivity = min(1, max(0, value))
+        MicSensitivity.stored = sensitivity
+        engine.setSensitivity(sensitivity)
+    }
+
     // MARK: Pitch handling
+
+    private func handle(_ frame: TunerFrame) {
+        guard status == .listening else { return }
+        // Fast attack, slower release, so the meter is readable.
+        let level = LevelScale.position(frame.level)
+        inputLevel = level > inputLevel ? level : inputLevel + 0.25 * (level - inputLevel)
+        gateLevel = LevelScale.position(frame.gate)
+        handle(frame.estimate)
+    }
 
     private func handle(_ estimate: PitchEstimate?) {
         guard status == .listening else { return }

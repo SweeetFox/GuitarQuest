@@ -55,10 +55,28 @@ struct ChordMatchResult: Sendable, Equatable {
 /// We don't ask "which of all chords is this?", which is hard. We ask "is this the chord the song expects right now,
 /// and is no other chord from this song a clearly better fit?" That narrower question is far more robust.
 enum ChordRecognizer {
-    /// Minimum Pearson correlation between chroma and template.
-    static let minimumScore: Float = 0.45
+    /// Minimum Pearson correlation between chroma and template. Raised from 0.45: a lone bass note
+    /// (one-hot chroma on the root) already correlates ≈ 0.64 with a triad template, and room noise or faint
+    /// speaker bleed often sat between 0.45 and 0.55.
+    static let minimumScore: Float = 0.55
     /// The expected chord may score this much below the best competitor and still count as correct.
     static let margin: Float = 0.08
+    /// A chord tone below this (normalised chroma) counts as absent for the coverage check.
+    static let presentLevel: Float = 0.2
+    /// Share of chroma energy on the chord's tones must be at least this × chance (tones / 12), capped at 0.45.
+    /// Flat, noisy chroma sits right at chance level and is rejected.
+    static let tonalFactor: Float = 1.7
+
+    static func requiredTonalFraction(toneCount: Int) -> Float {
+        min(0.45, tonalFactor * Float(toneCount) / 12)
+    }
+
+    /// Fraction of total chroma energy that falls on `tones`.
+    static func tonalFraction(_ chroma: [Float], tones: Set<PitchClass>) -> Float {
+        let total = chroma.reduce(0, +)
+        guard total > 1e-9 else { return 0 }
+        return tones.reduce(Float(0)) { $0 + chroma[$1.rawValue] } / total
+    }
 
     static func evaluate(chroma: [Float], expected: ChordTarget, candidates: [ChordTarget]) -> ChordMatchResult {
         guard chroma.count == 12, let peak = chroma.max(), peak > 1e-6 else {
@@ -82,7 +100,12 @@ enum ChordRecognizer {
             }
         }
 
-        let matched = expectedScore >= minimumScore && expectedScore >= bestScore - margin
+        // Confidence checks on top of the correlation: every chord tone must actually be there (one may be weak in
+        // 4+ note chords), and the chord's tones must carry a clearly above-chance share of the energy.
+        let absentTones = expected.tones.filter { normalized[$0.rawValue] < presentLevel }.count
+        let coverageOK = absentTones <= (expected.tones.count >= 4 ? 1 : 0)
+        let tonalOK = tonalFraction(normalized, tones: expected.tones) >= requiredTonalFraction(toneCount: expected.tones.count)
+        let matched = expectedScore >= minimumScore && expectedScore >= bestScore - margin && coverageOK && tonalOK
         let missing = expected.tones
             .filter { normalized[$0.rawValue] < 0.3 }
             .sorted { $0.rawValue < $1.rawValue }
@@ -97,7 +120,8 @@ enum ChordRecognizer {
         let expectedValue = chroma[expected.root.rawValue]
         let dominantIndex = chroma.indices.max { chroma[$0] < chroma[$1] } ?? 0
         let dominant = PitchClass(rawValue: dominantIndex) ?? expected.root
-        let matched = expectedValue >= 0.75
+        // ≥ 0.15 of all chroma energy on the note's pitch class (chance is 1/12 ≈ 0.08) rejects noisy frames.
+        let matched = expectedValue >= 0.75 && tonalFraction(chroma, tones: expected.tones) >= 0.15
         return ChordMatchResult(matched: matched, expectedScore: expectedValue,
                                 bestID: matched ? expected.id : dominant.name, bestScore: chroma[dominantIndex],
                                 missingTones: matched ? [] : [expected.root], extraTones: matched ? [] : [dominant])

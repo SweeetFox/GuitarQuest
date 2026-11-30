@@ -6,10 +6,14 @@ final class AudioSessionManager {
     static let shared = AudioSessionManager()
 
     enum Purpose {
-        /// Mic only. `.measurement` disables AGC/EQ, which would otherwise bend the pitch estimate.
+        /// Mic only. `.measurement` disables AGC, EQ and voice noise suppression. Noise suppression would
+        /// otherwise eat the guitar's sustain and AGC would bend the level the gates see.
         case tuner
         /// Mic + playback at the same time.
-        case playAlong
+        /// - `echoCancellation: true` (backing plays out loud): `.voiceChat`, which pairs with the engine's
+        ///   voice-processing I/O so Apple's speaker→mic echo canceller removes our own playback.
+        /// - `false` (headphones): `.measurement`, a clean, unprocessed mic.
+        case playAlong(echoCancellation: Bool)
     }
 
     enum Permission { case granted, denied, undetermined }
@@ -38,8 +42,9 @@ final class AudioSessionManager {
         switch purpose {
         case .tuner:
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
-        case .playAlong:
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+        case .playAlong(let echoCancellation):
+            try session.setCategory(.playAndRecord, mode: echoCancellation ? .voiceChat : .measurement,
+                                    options: [.defaultToSpeaker, .allowBluetoothA2DP])
         }
         try? session.setPreferredSampleRate(48_000)
         try? session.setPreferredIOBufferDuration(0.005)   // ~5 ms buffers → tighter timing
@@ -60,5 +65,13 @@ final class AudioSessionManager {
     /// The speaker leaks backing audio into the mic and confuses chord detection. Headphones avoid that.
     var isUsingBuiltInSpeaker: Bool {
         session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+    }
+
+    /// True when playback reaches the room (speaker, AirPlay, car, HDMI…) and can leak into the mic.
+    /// Only headphone-type outputs keep the backing track out of the microphone.
+    var outputIsOpenAir: Bool {
+        let headphonePorts: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE]
+        let outputs = session.currentRoute.outputs
+        return outputs.isEmpty || !outputs.contains { headphonePorts.contains($0.portType) }
     }
 }

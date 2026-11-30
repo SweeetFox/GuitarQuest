@@ -44,7 +44,14 @@ Services/Import/   SongImportService (audio stems, chord sheets, lyrics), ChordS
 | Chord matching on 5 songs' progressions (with the previous chord still ringing + room noise) | 20/20 correct accepted, 60/60 wrong rejected |
 | Onsets: loud / quiet / very quiet / noisy room, including up-strums | 47/48 found, 0 false, mean +2 ms |
 
-These are synthetic signals. Real guitars, rooms and phone mics will need some on-device tuning (`SpectralFluxOnsetDetector` thresholds, `ChordRecognizer.minimumScore`). **Use headphones** when grading: the speaker leaks the backing track into the mic, and `PlayAlongSession.speakerWarning` flags this. Strum *direction* is shown but not graded, because it can't be detected reliably from one microphone.
+These are synthetic signals. Real guitars, rooms and phone mics will need some on-device tuning (`SpectralFluxOnsetDetector` thresholds, `ChordRecognizer.minimumScore`). Strum *direction* is shown but not graded, because it can't be detected reliably from one microphone.
+
+### Distance sensitivity and speaker bleed
+- **Tuner** (`.measurement` mode): 45 Hz high-pass, then Mic Sensitivity gain (−12…+24 dB). The gate sits about 5 dB above a tracked noise floor (with hysteresis to follow the sustain), and frames are peak-normalised before YIN. There is no fixed volume threshold any more. The old −50 dBFS gate rejected a guitar 1 m away.
+- **Song Play through the speaker**: `.voiceChat` plus `inputNode.setVoiceProcessingEnabled(true)` gives Apple's hardware echo canceller, with AGC off. The backing track plays through the same engine, so it is the canceller's reference signal. With headphones, the mode is `.measurement` and no processing is applied.
+- **A strum is only graded** if a spectral-flux onset with a ≥ 2.3 dB jump in 20 ms has an 80 ms peak above *all* of these: an absolute floor; the rolling background × 2; and the predicted speaker bleed × 2 (`SpeakerBleedGate` learns the speaker→mic coupling from the output tap). Chords also need correlation ≥ 0.55, every chord tone present, and an above-chance share of chroma energy.
+- In simulation, a steady chord gave the old onset detector 17 false onsets in 3 s, which would all have graded PERFECT. The new gates reject all 17.
+- The Tuner and the Song Play settings have a **Mic sensitivity** slider with a live meter. Song Play also shows an *input vs. strum threshold* bar above the controls.
 
 To browse every component, open `DesignSystem/Gallery/DesignSystemGallery.swift` in Previews. It has EN and RU variants.
 

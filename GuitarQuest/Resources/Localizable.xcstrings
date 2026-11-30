@@ -3216,6 +3216,91 @@
           }
         }
       }
+    },
+    "audio.sensitivity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mic sensitivity"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чувствительность микрофона"
+          }
+        }
+      }
+    },
+    "audio.sensitivityHint.tuner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pluck a string from where you sit: the bar should jump past the line. If it doesn't, raise the sensitivity. In a noisy room, lower it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дёрни струну с того места, где сидишь: полоска должна заходить за черту. Если не заходит, прибавь чувствительность. В шумной комнате — убавь."
+          }
+        }
+      }
+    },
+    "audio.sensitivityHint.player" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strum from where you sit: the bar should cross the line and the dot should blink. Sitting still, it must stay below the line. If strums are missed, raise this. If silence or the speaker triggers hits, lower it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ударь по струнам с того места, где сидишь: полоска должна пересекать черту, а точка — мигать. В тишине полоска должна оставаться ниже черты. Если удары пропускаются, прибавь. Если срабатывает тишина или динамик, убавь."
+          }
+        }
+      }
+    },
+    "audio.strumMeter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Input signal vs. strum threshold"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входной сигнал и порог удара"
+          }
+        }
+      }
+    },
+    "player.echoCancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker mode: echo cancellation on. Headphones are still the most accurate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Режим динамика: эхоподавление включено. В наушниках точнее всего"
+          }
+        }
+      }
     }
   }
 }

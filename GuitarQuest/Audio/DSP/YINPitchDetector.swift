@@ -17,10 +17,14 @@ final class YINPitchDetector {
     let windowSize: Int
     let maxLag: Int
     let minLag: Int
-    /// CMNDF threshold. Lower values are stricter and cause fewer octave errors.
-    var threshold: Float = 0.12
-    /// Frames quieter than this (≈ −50 dBFS) are treated as silence.
-    var silenceRMS: Float = 0.003
+    /// CMNDF threshold. Lower values are stricter and cause fewer octave errors. 0.15 tolerates the room
+    /// reverb that a distant (0.5–1 m) guitar picks up; the tuner's 5-frame median absorbs the rare glitch.
+    var threshold: Float = 0.15
+    /// Global-minimum fallback: accept a dip this deep when nothing crosses `threshold`.
+    var fallbackThreshold: Float = 0.35
+    /// Only rejects digital silence. Level gating happens *before* YIN (see `TunerEngine`), against an
+    /// adaptive noise floor, and frames arrive peak-normalised, so a raw-volume gate here would be wrong.
+    var silenceRMS: Float = 0.000_01
 
     var frameSize: Int { windowSize + maxLag }
 
@@ -92,7 +96,7 @@ final class YINPitchDetector {
                 minValue = cmnd[t]
                 best = t
             }
-            guard minValue < 0.3 else { return nil }
+            guard minValue < fallbackThreshold else { return nil }
         }
         guard best > 0, best < lags - 1 else { return nil }
 

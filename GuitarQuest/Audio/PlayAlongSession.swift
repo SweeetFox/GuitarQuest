@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Observation
 import SwiftData
@@ -48,11 +49,24 @@ final class PlayAlongSession {
     private(set) var lastHit: HitEvent?
     private(set) var targetResults: [Int: HitRating] = [:]
     private(set) var heardChroma = [Float](repeating: 0, count: 12)
+    /// Post-gain input peak (raw RMS) of the latest buffer.
     private(set) var inputLevel: Float = 0
+    /// "Input signal vs. strum threshold" meter, as 0…1 positions on a dBFS scale.
+    private(set) var inputMeter: Double = 0
+    private(set) var thresholdMeter: Double = 0
+    /// Increments for every strum the detector accepts (graded or not). Use it to blink the meter.
+    private(set) var acceptedStrums = 0
+    /// Apple's speaker→mic echo cancellation (voice-processing I/O) is running. Set when playing out loud.
+    private(set) var echoCancellationActive = false
+    /// Mic Boost / Sensitivity slider (0…1), shared with the Tuner.
+    private(set) var micSensitivity: Double = MicSensitivity.stored
 
     @ObservationIgnored private let engine: AVAudioEngine
     @ObservationIgnored private let player: BackingTrackPlayer
     @ObservationIgnored private let microphone = MicrophoneInput()
+    /// Used only on `microphone.queue` once installed.
+    @ObservationIgnored private var detector: StrumDetector?
+    @ObservationIgnored private var outputTapInstalled = false
     @ObservationIgnored private var judge: PerformanceJudge?
     @ObservationIgnored private var clock: SongClock?
     @ObservationIgnored private var songStartBeat: Double = 0
@@ -104,13 +118,19 @@ final class PlayAlongSession {
         let granted = await AudioSessionManager.shared.requestPermission()
         microphoneDenied = !granted
         do {
-            try AudioSessionManager.shared.configure(for: .playAlong)
+            let audio = AudioSessionManager.shared
+            // Decided once per session, from the route before we start. If the route changes mid-song the run
+            // stops (see `handleAudioSystemChange`). The speaker-bleed gate keeps working either way.
+            let useEchoCancellation = granted && audio.outputIsOpenAir
+            try audio.configure(for: .playAlong(echoCancellation: useEchoCancellation))
+            // Voice processing must be switched on while the engine is stopped and before the graph is connected.
+            if useEchoCancellation { setEchoCancellation(true) } else { echoCancellationActive = false }
             try player.load(chart)
             if granted {
                 try installMicrophone()
                 gradingEnabled = true
             }
-            speakerWarning = AudioSessionManager.shared.isUsingBuiltInSpeaker
+            speakerWarning = audio.outputIsOpenAir
             observeAudioSystem()
             state = .ready
         } catch {
@@ -140,7 +160,10 @@ final class PlayAlongSession {
             clock = SongClock(anchorSeconds: anchor, startBeat: fromBeat - countIn, rate: rate,
                               secondsPerBeat: chart.secondsPerBeat, outputLatency: session.outputLatency,
                               inputLatency: session.inputLatency, calibrationOffset: calibrationMs / 1000)
-            speakerWarning = session.isUsingBuiltInSpeaker
+            speakerWarning = session.outputIsOpenAir
+            let delay = session.outputLatency + session.inputLatency
+            let detector = self.detector
+            microphone.queue.async { detector?.bleedGate?.delay = delay }
             state = .countingIn
             Haptics.prepare()
             startTicking()
@@ -162,6 +185,7 @@ final class PlayAlongSession {
     func shutdown() {
         stop()
         microphone.remove()
+        removeOutputTap()
         player.shutdown()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
@@ -207,6 +231,15 @@ final class PlayAlongSession {
         clock?.calibrationOffset = calibrationMs / 1000
     }
 
+    /// Mic Boost / Sensitivity (0…1). Live, persisted, shared with the Tuner.
+    func setMicSensitivity(_ value: Double) {
+        micSensitivity = min(1, max(0, value))
+        MicSensitivity.stored = micSensitivity
+        let gain = MicSensitivity.gain(for: micSensitivity)
+        let detector = self.detector
+        microphone.queue.async { detector?.gain = gain }
+    }
+
     private func restartIfRunning() {
         guard isRunning else { return }
         let resumeBeat = max(0, currentBeat - 1)
@@ -219,21 +252,83 @@ final class PlayAlongSession {
     private func installMicrophone() throws {
         let format = engine.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else { throw MicrophoneInput.MicError.noInput }
-        let detector = StrumDetector(sampleRate: format.sampleRate)
+        let audio = AudioSessionManager.shared
+        // Always on: with headphones it learns a negligible coupling and never gets in the way. Without them it
+        // rejects whatever bleed the echo canceller leaves (or all of it, if voice processing is unavailable).
+        let bleedGate = SpeakerBleedGate(delay: audio.outputLatency + audio.inputLatency)
+        let detector = StrumDetector(sampleRate: format.sampleRate, gain: MicSensitivity.gain(for: micSensitivity),
+                                     bleedGate: bleedGate)
+        self.detector = detector
         try microphone.install(on: engine) { [weak self] samples, hostTime in
             // Runs on the analysis queue.
             let strums = detector.process(samples: samples, hostTime: hostTime)
             let chroma = detector.latestChroma
             let level = detector.latestLevel
+            let threshold = detector.latestThreshold
             Task { @MainActor in
-                self?.receive(strums, chroma: chroma, level: level)
+                self?.receive(strums, chroma: chroma, level: level, threshold: threshold)
             }
         }
+        installOutputTap(feeding: bleedGate)
     }
 
-    private func receive(_ strums: [DetectedStrum], chroma: [Float], level: Float) {
+    /// Measures what we send to the speaker, so `SpeakerBleedGate` can predict how much of it the mic hears.
+    private func installOutputTap(feeding gate: SpeakerBleedGate) {
+        removeOutputTap()
+        let mixer = engine.mainMixerNode
+        let queue = microphone.queue
+        mixer.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, time in
+            guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+            let frames = vDSP_Length(buffer.frameLength)
+            let channels = max(1, Int(buffer.format.channelCount))
+            var sumOfSquares: Float = 0
+            for channel in 0..<channels {
+                var rms: Float = 0
+                vDSP_rmsqv(data[channel], 1, &rms, frames)
+                sumOfSquares += rms * rms
+            }
+            let rms = (sumOfSquares / Float(channels)).squareRoot()
+            let hostTime = time.isHostTimeValid ? time.hostTime : mach_absolute_time()
+            let seconds = HostClock.seconds(hostTime) + Double(buffer.frameLength) / 2 / buffer.format.sampleRate
+            queue.async { gate.noteOutput(rms: rms, at: seconds) }
+        }
+        outputTapInstalled = true
+    }
+
+    private func removeOutputTap() {
+        guard outputTapInstalled else { return }
+        engine.mainMixerNode.removeTap(onBus: 0)
+        outputTapInstalled = false
+    }
+
+    /// Hardware acoustic echo cancellation via the voice-processing I/O unit. Our backing track is rendered by
+    /// this same engine, so it is exactly the reference signal the canceller subtracts from the mic.
+    /// AGC is switched off: it would pump the level up in silence and make every gate less reliable.
+    private func setEchoCancellation(_ enabled: Bool) {
+        let input = engine.inputNode
+        if input.isVoiceProcessingEnabled != enabled {
+            do {
+                try input.setVoiceProcessingEnabled(enabled)
+            } catch {
+                echoCancellationActive = false
+                return
+            }
+        }
+        if enabled {
+            input.isVoiceProcessingAGCEnabled = false
+            input.isVoiceProcessingBypassed = false
+        }
+        echoCancellationActive = enabled && input.isVoiceProcessingEnabled
+    }
+
+    private func receive(_ strums: [DetectedStrum], chroma: [Float], level: Float, threshold: Float) {
         heardChroma = chroma
         inputLevel = level
+        let position = LevelScale.position(level)
+        // Fast attack, slower release, so the meter is readable at 47 updates per second.
+        inputMeter = position > inputMeter ? position : inputMeter + 0.3 * (position - inputMeter)
+        thresholdMeter = LevelScale.position(threshold)
+        if !strums.isEmpty { acceptedStrums += strums.count }
         guard gradingEnabled, isRunning, let clock, var judge else { return }
         for strum in strums {
             let beat = clock.beatForMicrophone(hostSeconds: strum.hostSeconds)
@@ -309,7 +404,7 @@ final class PlayAlongSession {
             Task { @MainActor in self?.handleAudioSystemChange() }
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.speakerWarning = AudioSessionManager.shared.isUsingBuiltInSpeaker }
+            Task { @MainActor in self?.speakerWarning = AudioSessionManager.shared.outputIsOpenAir }
         })
     }
 

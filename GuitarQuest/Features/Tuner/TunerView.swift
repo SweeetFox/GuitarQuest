@@ -15,6 +15,7 @@ struct TunerView: View {
                     if model.mode == .strings { tuningPicker }
                     gaugeCard
                     if model.mode == .strings { stringSelector }
+                    TunerSensitivityCard(model: model)
                     referenceControl
                 }
                 .padding()
@@ -198,6 +199,20 @@ struct TunerView: View {
         if model.allStringsTuned { return .ecstatic }
         if model.isInTune { return .happy }
         return model.hasSignal ? .thinking : .idle
+    }
+}
+
+/// Mic Boost / Sensitivity + live input meter. A separate view so the meter's per-frame updates
+/// don't re-render the whole tuner screen.
+private struct TunerSensitivityCard: View {
+    let model: TunerViewModel
+    @Environment(LocalizationManager.self) private var loc
+
+    var body: some View {
+        MicSensitivityControl(title: loc.t("audio.sensitivity"), hint: loc.t("audio.sensitivityHint.tuner"),
+                              value: model.sensitivity, level: model.inputLevel,
+                              threshold: model.gateLevel) { model.setSensitivity($0) }
+            .tactileCard(padding: 12)
     }
 }
 
