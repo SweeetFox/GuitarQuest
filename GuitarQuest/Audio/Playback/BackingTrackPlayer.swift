@@ -38,6 +38,12 @@ final class BackingTrackPlayer {
 
     private(set) var guitarMuted = false
     private(set) var vocalsMuted = false
+    /// Single-note charts through the speaker: the synth guide note sounds exactly on every target beat with the
+    /// exact target pitch, and the kick/snare land on the same beats. Duck both so the mic hears the user's pluck,
+    /// not our own guide. About −14 dB for the guide and −9 dB for the drums. The guide is still audible as a cue.
+    private(set) var speakerSafeGuide = false
+    static let speakerSafeGuideGain: Float = 0.2
+    static let speakerSafeBackingGain: Float = 0.35
 
     init(engine: AVAudioEngine) {
         self.engine = engine
@@ -162,9 +168,16 @@ final class BackingTrackPlayer {
         applyVolumes()
     }
 
+    func setSpeakerSafeGuide(_ enabled: Bool) {
+        speakerSafeGuide = enabled
+        applyVolumes()
+    }
+
     private func applyVolumes() {
-        synthGuitar.volume = guitarMuted ? 0 : 0.9
-        synthBacking.volume = 0.8
+        let guideScale: Float = speakerSafeGuide ? Self.speakerSafeGuideGain : 1
+        let backingScale: Float = speakerSafeGuide ? Self.speakerSafeBackingGain : 1
+        synthGuitar.volume = guitarMuted ? 0 : 0.9 * guideScale
+        synthBacking.volume = 0.8 * backingScale
         click.volume = 0.9
         stemBacking.volume = 1
         stemGuitar.volume = guitarMuted ? 0 : 1

@@ -7,17 +7,23 @@ struct DetectedStrum: Sendable {
     let chroma: [Float]
     /// Post-gain peak frame RMS in the first 80 ms.
     let peak: Float
+    /// YIN fundamental (Hz) measured just after the attack, if the sound was clearly pitched.
+    /// Drums, clicks and pick noise give nil.
+    let pitch: Double?
+    /// Loud enough to count as a full strum. Below this it may only be graded against single-note targets.
+    let clearsChordGate: Bool
 }
 
-/// Combines onset detection (short frames, precise timing) with chroma analysis (a long frame starting at the
-/// onset, for pitch content). A strum is reported once its chroma window is complete, ~180 ms after the onset.
+/// Combines onset detection (short frames, precise timing) with chroma and pitch analysis (a long frame starting
+/// at the onset). A detection is reported once its chroma window is complete, ~180 ms after the onset.
 ///
-/// A spectral-flux onset is only a *candidate*. It becomes a strum when its peak level (first 80 ms) clears all of:
-/// 1. `minimumPeak`, an absolute floor (room silence never qualifies);
-/// 2. the rolling background × `backgroundRatio`. The background tracks room noise *and* steady speaker bleed,
-///    so sustained audio can never trigger, only a fresh, sharp attack well above it;
-/// 3. the predicted speaker bleed × `SpeakerBleedGate.safetyFactor`, when playing out loud. This catches the guide
-///    guitar's own strums, which land exactly on the beat with the right chord.
+/// A spectral-flux onset is only a *candidate*. Its peak level (first 80 ms) is checked at two levels:
+/// - **Strum level** (`clearsChordGate`): above `minimumPeak`, the rolling background × `backgroundRatio`, and the
+///   predicted speaker bleed × `SpeakerBleedGate.safetyFactor`. Chord targets need this.
+/// - **Note level**: one plucked string is ~10 dB quieter than a strum, so it needs only `singleNoteMinimumPeak`,
+///   background × `singleNoteBackgroundRatio`, and bleed × `singleNoteBleedFactor`. Detections that pass only this
+///   level are graded against single-note targets, and only on their *pitch*. Room silence and steady audio are
+///   still rejected by the relative background check, and unpitched bleed (drums, clicks) carries no pitch.
 ///
 /// Must be used from a single thread (the microphone analysis queue).
 final class StrumDetector {
@@ -26,11 +32,24 @@ final class StrumDetector {
     /// Absolute floor for a strum's peak, post-gain (≈ −48 dBFS). The Mic Sensitivity slider effectively moves
     /// it: at the default +6 dB it corresponds to ≈ −54 dBFS at the mic.
     static let minimumPeak: Float = 0.004
+    /// Single plucked string: ≈ −58 dBFS post-gain (≈ −64 dBFS at the mic by default).
+    static let singleNoteMinimumPeak: Float = 0.001_2
+    /// A pluck's attack must still clearly rise out of the background (≈ 5 dB).
+    static let singleNoteBackgroundRatio: Float = 1.8
+    /// Used instead of `SpeakerBleedGate.safetyFactor` for notes. Pitch matching does the rest: bleed of the
+    /// (ducked) guide note is far below this, and drum or click bleed has no pitch.
+    static let singleNoteBleedFactor: Float = 1.4
     /// Peak is measured over this long after the onset.
     static let peakWindow: Double = 0.08
+    /// Pitch is measured starting this long after the onset, past the pick noise.
+    static let pitchDelay: Double = 0.025
+    /// Minimum YIN confidence for a pitch to be reported.
+    static let minimumPitchConfidence: Double = 0.7
 
     let sampleRate: Double
     let bleedGate: SpeakerBleedGate?
+    /// Show the note-level threshold on the meter (riff and single-note charts).
+    var meterShowsNoteThreshold = false
 
     private var conditioner: InputConditioner
     private var background = NoiseFloorTracker(fallTime: 0.15, riseDBPerSecond: 3, minimum: 0.000_05)
@@ -38,6 +57,7 @@ final class StrumDetector {
     private var chromaFramer: AnalysisFramer
     private let onsetDetector: SpectralFluxOnsetDetector
     private let chromagram: ChromagramAnalyzer
+    private let pitchDetector: YINPitchDetector
     /// Onsets still waiting for their chroma window, with the background level just before each.
     private var pendingOnsets: [(index: Int, background: Float)] = []
     /// Recent onset-frame levels, for measuring each candidate's peak.
@@ -53,7 +73,7 @@ final class StrumDetector {
     private(set) var latestChroma = [Float](repeating: 0, count: 12)
     /// Peak frame RMS of the latest buffer (post-gain), for the input meter.
     private(set) var latestLevel: Float = 0
-    /// Level a strum must reach right now (post-gain), for the meter's threshold marker.
+    /// Level a strum (or a note, see `meterShowsNoteThreshold`) must reach right now, post-gain.
     private(set) var latestThreshold: Float = StrumDetector.minimumPeak
 
     init(sampleRate: Double, gain: Float = 1, bleedGate: SpeakerBleedGate? = nil) {
@@ -61,11 +81,18 @@ final class StrumDetector {
         self.bleedGate = bleedGate
         conditioner = InputConditioner(sampleRate: sampleRate, cutoff: 50, gain: gain)
         let detector = SpectralFluxOnsetDetector(sampleRate: sampleRate)
-        // The final level decision happens here, against the peak. The detector's own gate only skips silence.
-        detector.noiseGateRMS = Self.minimumPeak * 0.5
+        // The final level decisions happen here, against the peak. The detector's own gate only skips silence.
+        detector.noiseGateRMS = Self.singleNoteMinimumPeak * 0.5
+        // At low levels log-spectral flux scales with amplitude, so the default absolute flux floor (0.008) acted as
+        // a hidden loudness gate that a single quiet pluck never crossed. The relative gates below (background,
+        // bleed, energy jump) keep silence and steady audio out. In simulation, plucks down to ≈ −56 dBFS peak
+        // are found, with 0 detections in quiet or noisy rooms.
+        detector.minimumFlux = 0.002
+        detector.delta = 0.001
         onsetDetector = detector
         let chromaSize = sampleRate > 30_000 ? 8192 : 4096
         chromagram = ChromagramAnalyzer(sampleRate: sampleRate, fftSize: chromaSize)
+        pitchDetector = YINPitchDetector(sampleRate: sampleRate)
         onsetFramer = AnalysisFramer(frameSize: detector.frameSize, hop: detector.hop)
         chromaFramer = AnalysisFramer(frameSize: chromaSize, hop: chromaSize / 4)
         chromaLead = detector.frameSize / 2
@@ -112,7 +139,9 @@ final class StrumDetector {
         }
 
         latestLevel = bufferPeak
-        latestThreshold = threshold(background: background.value, atSeconds: anchorSeconds, gain: gain)
+        latestThreshold = meterShowsNoteThreshold
+            ? noteThreshold(background: background.value, atSeconds: anchorSeconds, gain: gain)
+            : chordThreshold(background: background.value, atSeconds: anchorSeconds, gain: gain)
 
         var detections: [DetectedStrum] = []
         while let frame = chromaFramer.nextFrame() {
@@ -123,21 +152,46 @@ final class StrumDetector {
                 pendingOnsets.removeFirst()
                 let time = seconds(forSample: pending.index)
                 let peak = peakLevel(after: pending.index)
-                guard peak > threshold(background: pending.background, atSeconds: time, gain: gain) else { continue }
-                bleedGate?.noteStrum(at: time)
-                detections.append(DetectedStrum(hostSeconds: time, chroma: chroma, peak: peak))
+                guard peak > noteThreshold(background: pending.background, atSeconds: time, gain: gain) else { continue }
+                let isStrum = peak > chordThreshold(background: pending.background, atSeconds: time, gain: gain)
+                let pitch = measurePitch(in: frame.samples, frameStart: frame.start, onset: pending.index)
+                // Only a strum, or a clearly pitched note, tells the bleed gate "the user is playing now".
+                if isStrum || pitch != nil { bleedGate?.noteStrum(at: time) }
+                detections.append(DetectedStrum(hostSeconds: time, chroma: chroma, peak: peak, pitch: pitch,
+                                                clearsChordGate: isStrum))
             }
         }
         return detections
     }
 
-    /// Post-gain level a strum must exceed at `seconds` (microphone host time).
-    private func threshold(background: Float, atSeconds seconds: Double, gain: Float) -> Float {
+    /// Post-gain level a full strum must exceed at `seconds` (microphone host time).
+    private func chordThreshold(background: Float, atSeconds seconds: Double, gain: Float) -> Float {
         var level = max(Self.minimumPeak, background * Self.backgroundRatio)
         if let bleedGate {
             level = max(level, bleedGate.expectedBleed(atMicrophoneTime: seconds) * bleedGate.safetyFactor * gain)
         }
         return level
+    }
+
+    /// Post-gain level a single plucked note must exceed.
+    private func noteThreshold(background: Float, atSeconds seconds: Double, gain: Float) -> Float {
+        var level = max(Self.singleNoteMinimumPeak, background * Self.singleNoteBackgroundRatio)
+        if let bleedGate {
+            level = max(level, bleedGate.expectedBleed(atMicrophoneTime: seconds) * Self.singleNoteBleedFactor * gain)
+        }
+        return level
+    }
+
+    /// YIN on a peak-normalised window starting `pitchDelay` after the onset.
+    private func measurePitch(in frame: [Float], frameStart: Int, onset: Int) -> Double? {
+        let begin = max(0, onset + Int(Self.pitchDelay * sampleRate) - frameStart)
+        let size = pitchDetector.frameSize
+        guard begin + size <= frame.count else { return nil }
+        let window = TunerEngine.peakNormalized(Array(frame[begin ..< begin + size]))
+        guard let estimate = pitchDetector.estimate(window), estimate.confidence >= Self.minimumPitchConfidence else {
+            return nil
+        }
+        return estimate.frequency
     }
 
     private func peakLevel(after onset: Int) -> Float {

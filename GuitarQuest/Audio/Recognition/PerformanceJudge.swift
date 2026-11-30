@@ -85,14 +85,18 @@ struct PerformanceJudge {
 
     var isComplete: Bool { nextToExpire >= targets.count }
 
-    /// Grades a detected strum against the nearest open target within the ALMOST window.
-    mutating func register(beat: Double, chroma: [Float]) -> Judgement? {
+    /// Grades a detected strum or pluck against the nearest open target within the ALMOST window.
+    /// - Parameters:
+    ///   - pitch: YIN fundamental of the pluck, if it was clearly pitched. Single-note targets are graded on this.
+    ///   - clearsChordGate: loud enough for a full strum. Quieter onsets can only hit single-note targets.
+    mutating func register(beat: Double, chroma: [Float], pitch: Double? = nil, clearsChordGate: Bool = true) -> Judgement? {
         let window = TimingWindow.almost / secondsPerBeat
         var bestIndex: Int?
         var bestDistance = Double.greatestFiniteMagnitude
         var index = lowerBound(beat - window)
         while index < targets.count && targets[index].beat <= beat + window {
-            if !judged.contains(index) {
+            let eligible = clearsChordGate || targets[index].expected.isSingleNote
+            if eligible && !judged.contains(index) {
                 let distance = abs(targets[index].beat - beat)
                 if distance < bestDistance {
                     bestDistance = distance
@@ -102,12 +106,22 @@ struct PerformanceJudge {
             index += 1
         }
         guard let bestIndex else { return nil }     // stray strum between targets: ignored, no penalty
-        judged.insert(bestIndex)
 
         let target = targets[bestIndex]
+        let match: ChordMatchResult?
+        if target.isPercussive {
+            match = nil
+        } else if target.expected.isSingleNote {
+            // Unpitched onsets (drum/click bleed, pick scrapes) neither score nor use up the note.
+            guard let noteResult = ChordRecognizer.noteMatch(frequency: pitch, chroma: chroma, expected: target.expected)
+            else { return nil }
+            match = noteResult
+        } else {
+            match = ChordRecognizer.evaluate(chroma: chroma, expected: target.expected, candidates: candidates)
+        }
+        judged.insert(bestIndex)
+
         let error = (beat - target.beat) * secondsPerBeat
-        let match = target.isPercussive ? nil
-            : ChordRecognizer.evaluate(chroma: chroma, expected: target.expected, candidates: candidates)
         let rating = HitGrader.rate(timingError: error, chordMatched: match?.matched ?? true)
         return Judgement(target: target, rating: rating, timingError: error, match: match,
                          hint: hint(for: rating, error: error, match: match, target: target))

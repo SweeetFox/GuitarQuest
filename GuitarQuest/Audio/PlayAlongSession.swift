@@ -103,6 +103,8 @@ final class PlayAlongSession {
         guard chart.totalBeats > 0 else { return 0 }
         return min(1, max(0, currentBeat / chart.totalBeats))
     }
+    /// Riff / single-string drill: every target is one note.
+    var isSingleNoteChart: Bool { chart.chordEvents.isEmpty && !chart.noteEvents.isEmpty }
     var canMuteGuitar: Bool { player.canMuteGuitar }
     var hasVocalStem: Bool { player.hasVocals }
     var usesImportedAudio: Bool { player.usesStems }
@@ -131,6 +133,7 @@ final class PlayAlongSession {
                 gradingEnabled = true
             }
             speakerWarning = audio.outputIsOpenAir
+            updateGuideDucking()
             observeAudioSystem()
             state = .ready
         } catch {
@@ -161,6 +164,7 @@ final class PlayAlongSession {
                               secondsPerBeat: chart.secondsPerBeat, outputLatency: session.outputLatency,
                               inputLatency: session.inputLatency, calibrationOffset: calibrationMs / 1000)
             speakerWarning = session.outputIsOpenAir
+            updateGuideDucking()
             let delay = session.outputLatency + session.inputLatency
             let detector = self.detector
             microphone.queue.async { detector?.bleedGate?.delay = delay }
@@ -240,6 +244,11 @@ final class PlayAlongSession {
         microphone.queue.async { detector?.gain = gain }
     }
 
+    /// Single-note charts played out loud: duck the synth guide note and drums (see `BackingTrackPlayer`).
+    private func updateGuideDucking() {
+        player.setSpeakerSafeGuide(gradingEnabled && isSingleNoteChart && AudioSessionManager.shared.outputIsOpenAir)
+    }
+
     private func restartIfRunning() {
         guard isRunning else { return }
         let resumeBeat = max(0, currentBeat - 1)
@@ -258,6 +267,7 @@ final class PlayAlongSession {
         let bleedGate = SpeakerBleedGate(delay: audio.outputLatency + audio.inputLatency)
         let detector = StrumDetector(sampleRate: format.sampleRate, gain: MicSensitivity.gain(for: micSensitivity),
                                      bleedGate: bleedGate)
+        detector.meterShowsNoteThreshold = isSingleNoteChart
         self.detector = detector
         try microphone.install(on: engine) { [weak self] samples, hostTime in
             // Runs on the analysis queue.
@@ -328,11 +338,15 @@ final class PlayAlongSession {
         // Fast attack, slower release, so the meter is readable at 47 updates per second.
         inputMeter = position > inputMeter ? position : inputMeter + 0.3 * (position - inputMeter)
         thresholdMeter = LevelScale.position(threshold)
-        if !strums.isEmpty { acceptedStrums += strums.count }
+        // Blink only for detections that can be graded on this chart.
+        let noteChart = isSingleNoteChart
+        let gradable = strums.filter { $0.clearsChordGate || (noteChart && $0.pitch != nil) }.count
+        if gradable > 0 { acceptedStrums += gradable }
         guard gradingEnabled, isRunning, let clock, var judge else { return }
         for strum in strums {
             let beat = clock.beatForMicrophone(hostSeconds: strum.hostSeconds)
-            if let judgement = judge.register(beat: beat, chroma: strum.chroma) {
+            if let judgement = judge.register(beat: beat, chroma: strum.chroma, pitch: strum.pitch,
+                                              clearsChordGate: strum.clearsChordGate) {
                 apply(judgement)
             }
         }

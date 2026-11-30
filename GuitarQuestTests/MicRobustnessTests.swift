@@ -112,6 +112,105 @@ final class MicRobustnessTests: XCTestCase {
         XCTAssertTrue(gate.allows(rawPeak: 0.2, atMicrophoneTime: 2.5), "a real strum over the bleed must pass")
     }
 
+    // MARK: Single-note drills
+
+    /// One plucked string: harmonic series with faster-decaying upper partials.
+    private func pluck(_ frequency: Double, count: Int, amplitude: Double) -> [Float] {
+        var out = [Float](repeating: 0, count: count)
+        for h in 1...8 {
+            let a = amplitude / Double(h)
+            let decay = 1.2 + 0.5 * Double(h)
+            for n in 0..<count {
+                let t = Double(n) / sampleRate
+                out[n] += Float(a * sin(2 * .pi * frequency * Double(h) * t) * exp(-t * decay))
+            }
+        }
+        return out
+    }
+
+    /// Feeds `signal` like the mic tap, with real host timestamps starting at `baseSeconds`.
+    private func detections(in signal: [Float], detector: StrumDetector, baseSeconds: Double) -> [DetectedStrum] {
+        var found: [DetectedStrum] = []
+        var start = 0
+        while start < signal.count {
+            let end = min(signal.count, start + 1024)
+            let hostTime = HostClock.hostTime(baseSeconds + Double(start) / sampleRate)
+            found += detector.process(samples: Array(signal[start..<end]), hostTime: hostTime)
+            start = end
+        }
+        return found
+    }
+
+    /// 120 BPM drill with one note on beat 2 (1.0 s into the signal).
+    @MainActor
+    private func singleNoteJudge(string: Int) -> PerformanceJudge {
+        let song = Song(id: "drill", title: "Drill", artist: "Test", bpm: 120, keySignature: "", difficulty: 1,
+                        noteEvents: [NoteEvent(beat: 2, durationBeats: 1, string: string, fret: 0)])
+        return PerformanceJudge(chart: SongChart(song: song), rate: 1)
+    }
+
+    @MainActor
+    func testQuietSingleStringPluckOnTheBeatIsPerfect() throws {
+        let base = 100.0
+        // Open low E and open A at single-string level: peak ≈ −50 dBFS, below the full-strum floor.
+        for (string, frequency, amplitude) in [(0, 82.41, 0.004), (1, 110.0, 0.003)] {
+            let total = Int(2 * sampleRate)
+            var signal = noise(total, amplitude: 0.000_4)
+            let wave = pluck(frequency, count: Int(0.9 * sampleRate), amplitude: amplitude)
+            let start = Int(1.0 * sampleRate)
+            for i in wave.indices where start + i < total { signal[start + i] += wave[i] }
+
+            let found = detections(in: signal, detector: StrumDetector(sampleRate: sampleRate), baseSeconds: base)
+            XCTAssertEqual(found.count, 1, "string \(string): \(found.map(\.hostSeconds))")
+            let heard = try XCTUnwrap(found.first)
+            XCTAssertFalse(heard.clearsChordGate, "a single string should be quieter than the strum gate")
+            let pitch = try XCTUnwrap(heard.pitch, "the pluck must have a measurable pitch")
+            XCTAssertLessThan(abs(1200 * log2(pitch / frequency)), 10)
+
+            var judge = singleNoteJudge(string: string)
+            let beat = (heard.hostSeconds - base) / 0.5
+            let judgement = judge.register(beat: beat, chroma: heard.chroma, pitch: heard.pitch,
+                                           clearsChordGate: heard.clearsChordGate)
+            XCTAssertEqual(judgement?.rating, .perfect, "string \(string) graded \(String(describing: judgement?.rating))")
+        }
+    }
+
+    @MainActor
+    func testSilenceGivesNoHitsOnASingleNoteDrill() {
+        for amplitude: Float in [0.000_4, 0.003] {
+            let silence = noise(Int(2 * sampleRate), amplitude: amplitude)
+            let found = detections(in: silence, detector: StrumDetector(sampleRate: sampleRate), baseSeconds: 100)
+            XCTAssertEqual(found.count, 0, "room noise ±\(amplitude) produced \(found.count) detections")
+        }
+        var judge = singleNoteJudge(string: 0)
+        XCTAssertEqual(judge.expire(upToBeat: 10).map(\.rating), [.miss])
+    }
+
+    @MainActor
+    func testWrongPitchIsAWrongNoteAndUnpitchedBleedIsIgnored() {
+        let flat: [Float] = [0.9, 0.7, 1.0, 0.8, 0.75, 0.95, 0.85, 0.7, 0.9, 1.0, 0.8, 0.75]
+        var judge = singleNoteJudge(string: 0)                       // expects E
+        // A drum or click from the speaker on the beat: no pitch, so it must not grade or use up the note.
+        XCTAssertNil(judge.register(beat: 2, chroma: flat, pitch: nil, clearsChordGate: true))
+        // The real pluck right after still scores.
+        XCTAssertEqual(judge.register(beat: 2.04, chroma: flat, pitch: 82.5, clearsChordGate: false)?.rating, .perfect)
+
+        var other = singleNoteJudge(string: 0)
+        XCTAssertEqual(other.register(beat: 2, chroma: flat, pitch: 110, clearsChordGate: false)?.rating, .wrongChord)
+    }
+
+    @MainActor
+    func testQuietOnsetCannotHitAChordTarget() {
+        let song = Song(id: "c", title: "C", artist: "Test", bpm: 120, keySignature: "", difficulty: 1,
+                        chordEvents: [ChordEvent(beat: 0, durationBeats: 4, chordID: "Em",
+                                                 strums: StrumPatterns.quarterDowns, palmMuted: false)])
+        var judge = PerformanceJudge(chart: SongChart(song: song), rate: 1)
+        let em = ChordTarget(shape: ChordLibrary.shape(for: "Em")!, tuning: .standard).template
+        XCTAssertNil(judge.register(beat: 0, chroma: em, pitch: nil, clearsChordGate: false),
+                     "below strum level, an onset must not be graded against a chord")
+        XCTAssertEqual(judge.register(beat: 0, chroma: em, pitch: nil, clearsChordGate: true)?.rating, .perfect)
+    }
+
     // MARK: Chroma confidence
 
     func testNoisyChromaAndLoneBassNoteAreNotAChord() {

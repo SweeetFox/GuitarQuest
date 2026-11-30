@@ -114,6 +114,26 @@ enum ChordRecognizer {
                                 bestScore: bestScore, missingTones: matched ? [] : missing, extraTones: matched ? [] : extra)
     }
 
+    /// Single-note targets: grade on the measured fundamental, not on chord completeness.
+    ///
+    /// - With a YIN pitch: correct if it rounds to the expected pitch class (any octave, so a YIN octave slip or
+    ///   the same note on another string still counts). A clearly different pitch is a wrong note.
+    /// - Without one: fall back to chroma. A clear match counts.
+    /// - Returns nil when there's no pitch evidence at all (drum or click bleed, pick noise). The caller should
+    ///   ignore such an onset rather than grade it, so it can't use up the target before the real pluck arrives.
+    static func noteMatch(frequency: Double?, chroma: [Float], expected: ChordTarget) -> ChordMatchResult? {
+        if let frequency, frequency > 0 {
+            let midi = Int(MIDINote.midiValue(for: frequency).rounded())
+            let heard = MIDINote.pitchClass(of: midi)
+            let matched = heard == expected.root
+            return ChordMatchResult(matched: matched, expectedScore: matched ? 1 : 0,
+                                    bestID: matched ? expected.id : MIDINote.name(of: midi), bestScore: 1,
+                                    missingTones: matched ? [] : [expected.root], extraTones: matched ? [] : [heard])
+        }
+        let fromChroma = evaluate(chroma: chroma, expected: expected, candidates: [])
+        return fromChroma.matched ? fromChroma : nil
+    }
+
     /// Single notes: the expected pitch class must be (close to) the strongest bin. Harmonics put energy on the
     /// fifth, but octaves 1, 2 and 4 keep the fundamental's pitch class on top.
     private static func evaluateNote(_ chroma: [Float], expected: ChordTarget) -> ChordMatchResult {
