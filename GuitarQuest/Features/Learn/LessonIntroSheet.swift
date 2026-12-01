@@ -25,6 +25,23 @@ struct LessonIntroSheet: View {
                     header
                     MascotSpeechBubble(text: loc.t(key: "intro.tip.\(lesson.kind.rawValue)"), mood: .encouraging, mascotSize: 60)
 
+                    let guide = TheoryContent.guide(for: lesson.id)
+                    if !guide.isEmpty {
+                        section(loc.t("intro.guide")) {
+                            ForEach(Array(guide.enumerated()), id: \.offset) { index, page in
+                                guideCard(page, number: index + 1)
+                            }
+                            Text(loc.t("intro.guideSkip"))
+                                .font(AppFont.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    if let song = practiceSong, !lesson.isCheckpoint {
+                        Label(loc.t("intro.bpm \(Int(song.bpm))"), systemImage: "metronome.fill")
+                            .font(AppFont.caption)
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+
                     if lesson.isCheckpoint, let song = practiceSong {
                         songCard(song)
                     }
@@ -117,6 +134,37 @@ struct LessonIntroSheet: View {
         // The most complex one-bar pattern in the chart: the one worth learning.
         let bars = events.map { event in event.strums.filter { $0.offset < 4 } }
         return bars.max { $0.count < $1.count }
+    }
+
+    /// One numbered mini-lesson card: icon, a couple of sentences, and an optional drawing.
+    private func guideCard(_ page: TheoryPage, number: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                ZStack {
+                    Circle().fill(tone.face)
+                    Image(systemName: page.systemImage)
+                        .font(.system(size: 16, weight: .black))
+                        .foregroundStyle(tone.onFace)
+                }
+                .frame(width: 36, height: 36)
+                .overlay(alignment: .topTrailing) {
+                    Text(verbatim: "\(number)")
+                        .font(AppFont.fixed(11, weight: .black))
+                        .foregroundStyle(.white)
+                        .frame(width: 17, height: 17)
+                        .background(Circle().fill(tone.shadow))
+                        .offset(x: 5, y: -5)
+                }
+                Text(loc.t(key: page.textKey))
+                    .font(AppFont.body)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let illustration = page.illustration {
+                TheoryIllustrationView(illustration: illustration)
+            }
+        }
+        .tactileCard(padding: 14)
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

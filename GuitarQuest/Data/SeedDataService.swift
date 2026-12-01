@@ -46,6 +46,8 @@ enum SeedDataService {
             for (order, item) in blueprint.lessons.enumerated() {
                 if let existing = lessonsByID[item.id] {
                     existing.order = order
+                    // Lessons can move between units across versions (e.g. "u1.hold" → Unit 0).
+                    if existing.unit?.number != blueprint.number { existing.unit = unit }
                 } else {
                     let lesson = Lesson(id: item.id, order: order, titleKey: item.titleKey, kind: item.kind,
                                         xpReward: item.xp, chordIDs: item.chords, songID: item.songID)

@@ -81,15 +81,13 @@ struct ChordHighwayView: View {
                     GeometryReader { geometry in
                         ZStack(alignment: .top) {
                             HighwayCanvas(model: model, beat: beat, results: session.targetResults)
+                            strikeCue(session, model: model, beat: beat, height: geometry.size.height)
                             feedback(session, height: geometry.size.height)
-                            if let count = session.countInRemaining {
-                                Text(verbatim: "\(count)")
-                                    .font(AppFont.fixed(110, weight: .black))
-                                    .foregroundStyle(.white)
-                                    .shadow(color: Tone.blue.face, radius: 0, y: 6)
-                                    .contentTransition(.numericText(value: Double(count)))
-                                    .animation(.snappy, value: count)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if session.isRunning {
+                                beatDots(session, model: model, beat: beat)
+                            }
+                            if let count = session.countInBeat {
+                                countIn(count, phase: session.beatPhase, model: model)
                             }
                         }
                     }
@@ -183,10 +181,125 @@ struct ChordHighwayView: View {
                             .padding(8)
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.08)))
                             .animation(.snappy, value: hintStrings)
+                    } else if let next = nextNote(session) {
+                        // Riffs and single-string drills: which string and fret comes next, in words.
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(loc.t("player.next"))
+                                .font(AppFont.fixed(12, weight: .heavy))
+                                .textCase(.uppercase)
+                                .foregroundStyle(.white.opacity(0.6))
+                            Text(next.string)
+                                .font(AppFont.fixed(17, weight: .black))
+                                .foregroundStyle(.white)
+                            Text(next.fret)
+                                .font(AppFont.fixed(24, weight: .black))
+                                .foregroundStyle(Tone.gold.face)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.1)))
                     }
                 }
             }
             .padding(12)
+        }
+    }
+
+    // MARK: Timing cues
+
+    /// Big count-in in time with the click: "Get ready", the beat number counting up, and 1 · 2 · 3 · 4 dots.
+    private func countIn(_ count: Int, phase: Double, model: HighwayModel) -> some View {
+        let pulse = max(0, 1 - phase * 2.5)
+        return VStack(spacing: 16) {
+            Text(loc.t("player.getReady"))
+                .font(AppFont.fixed(20, weight: .heavy))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(verbatim: "\(count)")
+                .font(AppFont.fixed(104, weight: .black))
+                .foregroundStyle(.white)
+                .shadow(color: Tone.blue.face, radius: 0, y: 6)
+                .scaleEffect(1 + 0.15 * pulse)
+                .contentTransition(.numericText(value: Double(count)))
+                .animation(.snappy, value: count)
+            BeatDotsView(count: max(1, model.beatsPerBar), active: count, pulse: pulse, size: 50)
+        }
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.black.opacity(0.45)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    /// Small 1 · 2 · 3 · 4 dots at the top of the highway while playing, so "1" is always visible.
+    private func beatDots(_ session: PlayAlongSession, model: HighwayModel, beat: Double) -> some View {
+        let beatsPerBar = max(1, model.beatsPerBar)
+        let whole = Int(beat.rounded(.down))
+        let active = ((whole % beatsPerBar) + beatsPerBar) % beatsPerBar + 1
+        let pulse = max(0, 1 - (beat - Double(whole)) * 2.5)
+        return BeatDotsView(count: beatsPerBar, active: active, pulse: pulse, size: 22)
+            .padding(.top, 8)
+            .opacity(session.state == .playing ? 1 : 0)
+            .allowsHitTesting(false)
+    }
+
+    /// When a target reaches the strike line: a gold glow on the line and "PLUCK NOW!" / "STRUM NOW!".
+    /// Driven by the chart, not the mic, so it shows exactly when to play.
+    private func strikeCue(_ session: PlayAlongSession, model: HighwayModel, beat: Double, height: CGFloat) -> some View {
+        let secondsPerBeat = session.chart.secondsPerBeat / max(0.1, session.rate)
+        let window = TimingWindow.good / max(0.01, secondsPerBeat)      // ±180 ms, in beats
+        let proximity = session.state == .playing ? model.strikeProximity(at: beat, window: window) : 0
+        let hitY = height * HighwayCanvas.hitLineFraction
+        return ZStack(alignment: .top) {
+            LinearGradient(colors: [.clear, Tone.gold.face.opacity(0.9), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 70)
+                .offset(y: hitY - 35)
+                .opacity(proximity)
+                .blendMode(.plusLighter)
+            if proximity > 0.2 {
+                Text(model.isRiff ? loc.t("player.pluckNow") : loc.t("player.strumNow"))
+                    .font(AppFont.fixed(30, weight: .black))
+                    .foregroundStyle(Tone.gold.face)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(.black.opacity(0.55)))
+                    .scaleEffect(0.9 + 0.2 * proximity)
+                    .offset(y: hitY - 84)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+    }
+
+    private func nextNote(_ session: PlayAlongSession) -> (string: String, fret: String)? {
+        guard let model, model.isRiff, let index = model.nextNoteIndex(at: session.currentBeat) else { return nil }
+        let note = model.notes[index]
+        return (StringLabel.stringName(note.string, tuning: model.tuning, loc: loc),
+                StringLabel.fretName(note.fret, loc: loc))
+    }
+
+    // MARK: Controls
+
+    /// Quick tempo presets for practice. The slider below still allows any 50–100 % value.
+    private func speedChips(_ session: PlayAlongSession) -> some View {
+        HStack(spacing: 8) {
+            ForEach(SpeedPreset.all) { preset in
+                let selected = abs(tempo - preset.rate) < 0.01
+                Button {
+                    tempo = preset.rate
+                    session.setRate(preset.rate)
+                    Haptics.select()
+                } label: {
+                    Text(loc.t(key: preset.titleKey))
+                        .font(AppFont.fixed(14, weight: .heavy))
+                        .foregroundStyle(selected ? Palette.highway : .white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .background(Capsule().fill(selected ? Tone.green.face : .white.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 
@@ -196,6 +309,7 @@ struct ChordHighwayView: View {
                 // Its own view, so 47 meter updates per second only redraw the bar, not the whole screen.
                 StrumMeterBar(session: session, label: loc.t("audio.strumMeter"))
             }
+            speedChips(session)
             HStack(spacing: 10) {
                 Image(systemName: "tortoise.fill").foregroundStyle(.white.opacity(0.6))
                 Slider(value: $tempo, in: 0.5...1, step: 0.05) { editing in
@@ -269,7 +383,11 @@ struct ChordHighwayView: View {
     private func setUp() async {
         guard session == nil else { return }
         let newSession = PlayAlongSession(song: mode.song)
-        model = HighwayModel(chart: newSession.chart, targets: newSession.targets)
+        var highway = HighwayModel(chart: newSession.chart, targets: newSession.targets)
+        let tuning = highway.tuning
+        let labels = highway.notes.map { StringLabel.text(string: $0.string, fret: $0.fret, tuning: tuning, loc: loc) }
+        highway.noteLabels = labels
+        model = highway
         tempo = initialRate
         newSession.setRate(initialRate)
         newSession.setGuitarMuted(startGuitarMuted)
@@ -371,6 +489,19 @@ struct ChordHighwayView: View {
 }
 
 // MARK: - Pieces
+
+/// 0.5x Slow / 0.75x Practice / 1.0x Normal.
+struct SpeedPreset: Identifiable {
+    let rate: Double
+    let titleKey: String
+    var id: Double { rate }
+
+    static let all = [
+        SpeedPreset(rate: 0.5, titleKey: "speed.slow"),
+        SpeedPreset(rate: 0.75, titleKey: "speed.practice"),
+        SpeedPreset(rate: 1.0, titleKey: "speed.normal"),
+    ]
+}
 
 /// Coloured glow band at the hit line that fades out right after a strum.
 private struct HitZoneFlash: View {

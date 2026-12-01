@@ -35,8 +35,12 @@ struct TheoryLessonView: View {
             if isQuiz, let quiz {
                 quizView(quiz)
             } else if pageIndex < pages.count {
-                pageView(pages[pageIndex])
-                    .id(pageIndex)
+                ScrollView {
+                    pageView(pages[pageIndex])
+                        .padding(.vertical, 8)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .id(pageIndex)
                     .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                             removal: .move(edge: .leading).combined(with: .opacity)))
             }
@@ -64,11 +68,12 @@ struct TheoryLessonView: View {
     }
 
     private func pageView(_ page: TheoryPage) -> some View {
-        VStack(spacing: 24) {
+        let iconSize: CGFloat = page.illustration == nil ? 120 : 84
+        return VStack(spacing: 24) {
             Image(systemName: page.systemImage)
-                .font(.system(size: 54, weight: .black))
+                .font(.system(size: iconSize * 0.45, weight: .black))
                 .foregroundStyle(.white)
-                .frame(width: 120, height: 120)
+                .frame(width: iconSize, height: iconSize)
                 .background(Circle().fill(Tone.green.face))
                 .background(Circle().fill(Tone.green.shadow).offset(y: 6))
             Text(loc.t(key: page.textKey))
@@ -76,6 +81,10 @@ struct TheoryLessonView: View {
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if let illustration = page.illustration {
+                TheoryIllustrationView(illustration: illustration)
+                    .tactileCard(padding: 12)
+            }
             if page.showsTabExample {
                 TabPreview(notes: PracticeChartFactory.sevenNationArmyRiff.map {
                     NoteEvent(beat: $0.beat, durationBeats: $0.length, string: $0.string, fret: $0.fret)

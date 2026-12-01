@@ -3,7 +3,7 @@ import SwiftData
 
 /// Visual theme token for a unit. Mapped to colors in the Design System (keeps models UI-free).
 enum UnitTheme: String, Codable, CaseIterable, Sendable {
-    case green, blue, coral, purple
+    case green, blue, coral, purple, gold
 }
 
 enum LessonKind: String, Codable, CaseIterable, Sendable {

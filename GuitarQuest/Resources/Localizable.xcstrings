@@ -3087,13 +3087,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hold the guitar, read tabs, play your first famous riffs"
+            "value" : "Read tabs, keep time, play your first famous riffs"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Держим гитару, читаем табы, играем первые знаменитые риффы"
+            "value" : "Читаем табы, держим ритм, играем первые знаменитые риффы"
           }
         }
       }
@@ -3298,6 +3298,856 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Режим динамика: эхоподавление включено. В наушниках точнее всего"
+          }
+        }
+      }
+    },
+    "unit0.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absolute Beginner"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С нуля"
+          }
+        }
+      }
+    },
+    "unit0.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strings, the beat and your first fret"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Струны, ритм и первый лад"
+          }
+        }
+      }
+    },
+    "lesson.u0.screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading the screen"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как читать экран"
+          }
+        }
+      }
+    },
+    "lesson.u0.beatOne" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One string on beat 1"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одна струна на «раз»"
+          }
+        }
+      }
+    },
+    "lesson.u0.twoStrings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two open strings"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Две открытые струны"
+          }
+        }
+      }
+    },
+    "lesson.u0.firstFret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your first fret"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Первый лад"
+          }
+        }
+      }
+    },
+    "lesson.u0.riffPrep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riff warm-up"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разминка перед риффом"
+          }
+        }
+      }
+    },
+    "theory.u0.screen.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your guitar has 6 strings. When you look down at it while playing, the thickest string is closest to your face: that is the 6th string, low E. The thinnest is the 1st string, high e. From thick to thin: E A D G B e."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У гитары 6 струн. Если смотреть на неё сверху во время игры, самая толстая струна ближе всего к лицу — это 6-я струна, низкая E. Самая тонкая — 1-я, высокая e. От толстой к тонкой: E A D G B e."
+          }
+        }
+      }
+    },
+    "theory.u0.screen.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The metal wires across the neck are frets, counted from the headstock: 1, 2, 3… A 0 means play the string open, without pressing anything. A 3 means press just behind the 3rd fret wire."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Металлические полоски поперёк грифа — это лады, их считают от головы грифа: 1, 2, 3… Цифра 0 значит: играй открытую струну, ничего не зажимая. Цифра 3 — зажми струну сразу перед 3-м ладовым порожком."
+          }
+        }
+      }
+    },
+    "theory.u0.screen.3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In a lesson, blocks fall toward a white strike line. Each block says which string and fret to play, for example “6th string (Low E) · Open 0”. Pluck when the block touches the line: the line glows and you see PLUCK NOW!"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В уроке блоки падают к белой линии удара. На каждом блоке написано, какую струну и лад играть, например «6-я струна (низкая E) · Открытая 0». Дёргай струну, когда блок касается линии: линия вспыхнет и появится надпись «ДЁРГАЙ!»."
+          }
+        }
+      }
+    },
+    "theory.u0.screen.4" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before the first note, the app counts in: 1 · 2 · 3 · 4, with a click on every beat. Count along out loud. Too fast? Tap 0.5x Slow at the bottom of the play screen. You can change the speed at any time."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перед первой нотой приложение отсчитывает: 1 · 2 · 3 · 4, со щелчком на каждую долю. Считай вслух вместе с ним. Слишком быстро? Нажми «0.5x Медленно» внизу экрана игры. Скорость можно менять в любой момент."
+          }
+        }
+      }
+    },
+    "theory.u0.screen.q" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which one is the 6th string?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Какая струна — 6-я?"
+          }
+        }
+      }
+    },
+    "theory.u0.screen.a1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The thickest one (low E)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Самая толстая (низкая E)"
+          }
+        }
+      }
+    },
+    "theory.u0.screen.a2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The thinnest one (high e)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Самая тонкая (высокая e)"
+          }
+        }
+      }
+    },
+    "theory.u0.screen.a3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The one in the middle (D)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Средняя (D)"
+          }
+        }
+      }
+    },
+    "guide.u0.beatOne.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pluck only the thickest string: the 6th string, low E. Don’t press anything with your other hand. Use your thumb or a pick, moving down toward the floor."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дёргай только самую толстую струну — 6-ю, низкую E. Другой рукой ничего не зажимай. Играй большим пальцем или медиатором, движением вниз, к полу."
+          }
+        }
+      }
+    },
+    "guide.u0.beatOne.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Count out loud with the clicks: ONE – two – three – four. Pluck only on ONE. Use the three rests to get your hand ready again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Считай вслух вместе со щелчками: РАЗ – два – три – четыре. Дёргай струну только на «РАЗ». Три паузы — чтобы спокойно вернуть руку на место."
+          }
+        }
+      }
+    },
+    "guide.u0.twoStrings.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now two strings: the 6th (low E), then the 5th (A), which is the next string down toward the floor."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Теперь две струны: 6-я (низкая E), затем 5-я (A) — следующая, ближе к полу."
+          }
+        }
+      }
+    },
+    "guide.u0.twoStrings.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After each pluck you get two beats of rest. Use them to read the next block: its label tells you which string is coming."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После каждой ноты — две доли паузы. Используй их, чтобы прочитать следующий блок: на нём написано, какая струна дальше."
+          }
+        }
+      }
+    },
+    "guide.u0.firstFret.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press the string with the tip of one finger, right behind the fret wire (on the headstock side of it), not on top of the wire."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прижимай струну кончиком одного пальца сразу перед ладовым порожком (со стороны головы грифа), а не на самом порожке."
+          }
+        }
+      }
+    },
+    "guide.u0.firstFret.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press just hard enough for a clear note. Buzzing? Move your fingertip closer to the wire. Muffled? Keep your finger curved so only the tip touches the string."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Жми ровно так, чтобы звук был чистым. Дребезжит — придвинь палец ближе к порожку. Глухо — согни палец, чтобы струны касался только кончик."
+          }
+        }
+      }
+    },
+    "guide.u0.firstFret.3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The whole drill is on the 5th string (A): open (0), then the 2nd fret, then the 3rd fret. There are rests to move your finger, so take your time."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё упражнение — на 5-й струне (A): открытая (0), затем 2-й лад, затем 3-й лад. Между нотами есть паузы, чтобы переставить палец, — не спеши."
+          }
+        }
+      }
+    },
+    "guide.u0.riffPrep.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Three notes on the 5th string (A): 3rd fret, 2nd fret, then open. These are the last notes of “Your First Riff”, so you are already practising it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Три ноты на 5-й струне (A): 3-й лад, 2-й лад, затем открытая. Это последние ноты «Твоего первого риффа» — ты уже его разучиваешь."
+          }
+        }
+      }
+    },
+    "guide.u0.riffPrep.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start at 0.5x Slow if you like. Speed up only when most notes turn green."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Можно начать с «0.5x Медленно». Ускоряйся, только когда большинство нот становятся зелёными."
+          }
+        }
+      }
+    },
+    "guide.u1.timing.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now pluck on every beat: four times on low E, then four times on A. Count 1-2-3-4 with the clicks. Missed one? Just catch the next."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Теперь на каждую долю: четыре раза низкая E, потом четыре раза A. Считай 1-2-3-4 со щелчками. Пропустил — просто поймай следующую."
+          }
+        }
+      }
+    },
+    "guide.u1.firstRiff.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The whole riff is on the 5th string (A), now at 75 BPM. If it feels fast, tap 0.75x Practice or 0.5x Slow and work your way up."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Весь рифф играется на 5-й струне (A), теперь в темпе 75 BPM. Если быстро — выбери «0.75x Практика» или «0.5x Медленно» и постепенно ускоряйся."
+          }
+        }
+      }
+    },
+    "intro.guide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick guide"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коротко о главном"
+          }
+        }
+      }
+    },
+    "intro.guideSkip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Know this already? Just tap the button below to start."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже знаешь? Просто нажми кнопку внизу, чтобы начать."
+          }
+        }
+      }
+    },
+    "player.getReady" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get ready"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приготовься"
+          }
+        }
+      }
+    },
+    "player.pluckNow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PLUCK NOW!"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ДЁРГАЙ!"
+          }
+        }
+      }
+    },
+    "player.strumNow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "STRUM NOW!"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "БЕЙ!"
+          }
+        }
+      }
+    },
+    "player.next" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дальше"
+          }
+        }
+      }
+    },
+    "speed.slow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.5x Slow"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.5x Медленно"
+          }
+        }
+      }
+    },
+    "speed.practice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.75x Practice"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.75x Практика"
+          }
+        }
+      }
+    },
+    "speed.normal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.0x Normal"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.0x Обычно"
+          }
+        }
+      }
+    },
+    "string.ordinal.1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1st string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1-я струна"
+          }
+        }
+      }
+    },
+    "string.ordinal.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2nd string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2-я струна"
+          }
+        }
+      }
+    },
+    "string.ordinal.3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3rd string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3-я струна"
+          }
+        }
+      }
+    },
+    "string.ordinal.4" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4th string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4-я струна"
+          }
+        }
+      }
+    },
+    "string.ordinal.5" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5th string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5-я струна"
+          }
+        }
+      }
+    },
+    "string.ordinal.6" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6th string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6-я струна"
+          }
+        }
+      }
+    },
+    "string.low %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "низкая %@"
+          }
+        }
+      }
+    },
+    "string.high %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "высокая %@"
+          }
+        }
+      }
+    },
+    "note.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open 0"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открытая 0"
+          }
+        }
+      }
+    },
+    "note.fret %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fret %lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лад %lld"
+          }
+        }
+      }
+    },
+    "illus.thickest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "thickest"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "самая толстая"
+          }
+        }
+      }
+    },
+    "illus.thinnest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "thinnest"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "самая тонкая"
+          }
+        }
+      }
+    },
+    "illus.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 = open string"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 = открытая струна"
+          }
+        }
+      }
+    },
+    "illus.pressHere" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press just behind the fret wire"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Жми перед порожком"
+          }
+        }
+      }
+    },
+    "illus.strikeLine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strike line"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Линия удара"
           }
         }
       }

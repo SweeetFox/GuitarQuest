@@ -17,13 +17,32 @@ enum PracticeChartFactory {
         let chords = lesson.chordIDs
 
         switch lesson.id {
+        // Unit 0: Absolute Beginner. Long rests so there is time to look, count and reset the hand.
+        case "u0.beatOne":
+            // Open low E on beat 1 only: 1 – rest – rest – rest.
+            bpm = Curriculum.beginnerDrillBPM[lesson.id] ?? 60
+            t.riff([(beat: 0, length: 4, string: 0, fret: 0)], loopBeats: 4, repeats: 8)
+        case "u0.twoStrings":
+            // Low E, two beats rest, A, two beats rest…
+            bpm = Curriculum.beginnerDrillBPM[lesson.id] ?? 60
+            t.riff([(beat: 0, length: 3, string: 0, fret: 0), (beat: 3, length: 3, string: 1, fret: 0)],
+                   loopBeats: 6, repeats: 4)
+        case "u0.firstFret":
+            // Open A → 2nd fret → 3rd fret on the A string, with time to move the finger.
+            bpm = Curriculum.beginnerDrillBPM[lesson.id] ?? 60
+            t.riff([(beat: 0, length: 2, string: 1, fret: 0), (beat: 2, length: 2, string: 1, fret: 2),
+                    (beat: 4, length: 4, string: 1, fret: 3)], loopBeats: 8, repeats: 4)
+        case "u0.riffPrep":
+            // 3 – 2 – 0 on the A string: the ending of "Your first riff", slowly.
+            bpm = Curriculum.beginnerDrillBPM[lesson.id] ?? 65
+            t.riff(riffPrep, loopBeats: 4, repeats: 6)
         case "u1.timing":
             // Open low E, then open A, on every beat: pure timing practice.
-            bpm = 70
+            bpm = 66
             t.riff(quarters(string: 0, fret: 0), loopBeats: 4, repeats: 4)
             t.riff(quarters(string: 1, fret: 0), loopBeats: 4, repeats: 4)
         case "u1.firstRiff":
-            bpm = 96
+            bpm = firstRiffBPM
             t.riff(sevenNationArmyRiff, loopBeats: 8, repeats: 4)
         case "u4.arp":
             bpm = 76
@@ -69,6 +88,16 @@ enum PracticeChartFactory {
                     keySignature: "", difficulty: 1, arrangementNote: "", leadInBeats: 4,
                     chordEvents: t.chordEvents, noteEvents: t.noteEvents)
     }
+
+    /// "Your first riff" practice tempo. Was 96 BPM, too big a jump after the counting drill.
+    static let firstRiffBPM: Double = 75
+
+    /// Three notes on the A string (fret 3, 2, open), then a beat of rest.
+    static let riffPrep: [RiffNote] = [
+        (beat: 0, length: 1, string: 1, fret: 3),
+        (beat: 1, length: 1, string: 1, fret: 2),
+        (beat: 2, length: 2, string: 1, fret: 0),
+    ]
 
     /// The riff shown on the intro sheet's tab preview.
     static let sevenNationArmyRiff: [RiffNote] = [

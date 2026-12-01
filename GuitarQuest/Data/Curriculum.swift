@@ -23,9 +23,23 @@ enum Curriculum {
         LessonBlueprint(id: "checkpoint.\(songID)", titleKey: "common.checkpoint", kind: .songCheckpoint, xp: 50, songID: songID)
     }
 
+    /// Absolute-beginner drills: tempo (BPM) of each generated practice chart. Kept slow on purpose (55–65).
+    static let beginnerDrillBPM: [String: Double] = [
+        "u0.beatOne": 60, "u0.twoStrings": 60, "u0.firstFret": 60, "u0.riffPrep": 65,
+    ]
+
     static let units: [UnitBlueprint] = [
+        // Absolute Beginner: tiny steps, each with a short text guide, before the first real riff.
+        // "u1.hold" moved here from Unit 1 (holding the guitar comes first); `SeedDataService` re-parents it.
+        UnitBlueprint(number: 0, theme: .gold, lessons: [
+            .init(id: "u1.hold",       titleKey: "lesson.u1.hold",       kind: .theory, xp: 10),
+            .init(id: "u0.screen",     titleKey: "lesson.u0.screen",     kind: .theory, xp: 10),
+            .init(id: "u0.beatOne",    titleKey: "lesson.u0.beatOne",    kind: .riff,   xp: 10),
+            .init(id: "u0.twoStrings", titleKey: "lesson.u0.twoStrings", kind: .riff,   xp: 10),
+            .init(id: "u0.firstFret",  titleKey: "lesson.u0.firstFret",  kind: .riff,   xp: 15),
+            .init(id: "u0.riffPrep",   titleKey: "lesson.u0.riffPrep",   kind: .riff,   xp: 15),
+        ]),
         UnitBlueprint(number: 1, theme: .green, lessons: [
-            .init(id: "u1.hold",      titleKey: "lesson.u1.hold",      kind: .theory, xp: 10),
             .init(id: "u1.tabs",      titleKey: "lesson.u1.tabs",      kind: .theory, xp: 10),
             .init(id: "u1.timing",    titleKey: "lesson.u1.timing",    kind: .riff),
             .init(id: "u1.firstRiff", titleKey: "lesson.u1.firstRiff", kind: .riff),

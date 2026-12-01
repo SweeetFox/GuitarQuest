@@ -97,6 +97,7 @@ extension UnitTheme {
         case .blue:   .blue
         case .coral:  .coral
         case .purple: .purple
+        case .gold:   .gold
         }
     }
 }

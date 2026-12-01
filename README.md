@@ -56,6 +56,21 @@ These are synthetic signals. Real guitars, rooms and phone mics will need some o
 
 To browse every component, open `DesignSystem/Gallery/DesignSystemGallery.swift` in Previews. It has EN and RU variants.
 
+## Beginner path (Unit 0)
+- **Unit 0 "Absolute Beginner"** starts with Holding the Guitar (moved from Unit 1 by `SeedDataService`), then:
+  1. **Reading the Screen**: illustrated cards for the strings, frets, strike line and count-in, plus a quiz.
+  2. **One String on Beat 1**: 60 BPM.
+  3. **Two Open Strings**: 60 BPM, two beats of rest between plucks.
+  4. **Your First Fret**: 60 BPM.
+  5. **Riff Warm-up**: 65 BPM, 3–2–0 on the A string.
+- Drills show short text guide cards (`TheoryContent.guide`) on their intro sheet. They're skippable: just tap Start.
+- "Counting and Timing" is now 66 BPM, and "Your First Riff" is 75 BPM (was 96).
+- **Play screen**:
+  - a 1 · 2 · 3 · 4 count-in (number counting up, pulsing dots, click), then small beat dots while playing;
+  - a gold strike-line glow with "PLUCK NOW!" / "STRUM NOW!" within ±180 ms of each target;
+  - labels on the next two note blocks, like "6th string (Low E) · Open 0", plus a "Next" card;
+  - 0.5x / 0.75x / 1.0x speed chips above the tempo slider.
+
 ## Phase 4: Screens
 
 ```

@@ -70,6 +70,7 @@ final class PlayAlongSession {
     @ObservationIgnored private var judge: PerformanceJudge?
     @ObservationIgnored private var clock: SongClock?
     @ObservationIgnored private var songStartBeat: Double = 0
+    @ObservationIgnored private var countInBeats: Double = 0
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -96,6 +97,21 @@ final class PlayAlongSession {
     var countInRemaining: Int? {
         guard state == .countingIn else { return nil }
         return max(1, Int((songStartBeat - currentBeat).rounded(.up)))
+    }
+
+    /// Count-in beat counted *up*, within the bar (1, 2, 3, 4), or nil once the song is playing.
+    /// This matches the click: the accented click is "1".
+    var countInBeat: Int? {
+        guard state == .countingIn, countInBeats > 0 else { return nil }
+        let elapsed = Int((currentBeat - (songStartBeat - countInBeats)).rounded(.down))
+        let index = min(Int(countInBeats) - 1, max(0, elapsed))
+        return index % max(1, chart.beatsPerBar) + 1
+    }
+
+    /// 0…1 progress through the current beat (0 on the click). Drives the pulsing beat dots.
+    var beatPhase: Double {
+        let beat = currentBeat
+        return beat - beat.rounded(.down)
     }
 
     /// 0…1 through the chart.
@@ -158,6 +174,7 @@ final class PlayAlongSession {
             targetResults = [:]
             judge = PerformanceJudge(chart: chart, rate: rate, fromBeat: fromBeat)
             songStartBeat = fromBeat
+            countInBeats = countIn
             let anchor = try player.play(output, options: options)
             let session = AudioSessionManager.shared
             clock = SongClock(anchorSeconds: anchor, startBeat: fromBeat - countIn, rate: rate,

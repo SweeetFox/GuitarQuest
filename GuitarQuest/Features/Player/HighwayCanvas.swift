@@ -146,6 +146,28 @@ struct HighwayCanvas: View {
             context.draw(Text(verbatim: "\(note.fret)").font(AppFont.fixed(20, weight: .black)).foregroundColor(.white),
                          at: CGPoint(x: rect.midX, y: bottom - 16))
         }
+
+        // Spell out the next two notes: "6th string (Low E) · Open 0", beside the block.
+        guard let first = model.nextNoteIndex(at: beat) else { return }
+        for index in first..<min(model.notes.count, first + 2) where index < model.noteLabels.count {
+            let note = model.notes[index]
+            guard note.beat < maxBeat else { break }
+            let bottom = g.y(note.beat)
+            let isNext = index == first
+            let text = context.resolve(Text(verbatim: model.noteLabels[index])
+                .font(AppFont.fixed(isNext ? 15 : 13, weight: .heavy))
+                .foregroundColor(isNext ? Palette.highway : .white))
+            let textSize = text.measure(in: CGSize(width: g.lane.width * 0.8, height: 40))
+            let pill = CGSize(width: textSize.width + 18, height: textSize.height + 10)
+            // Left strings get the label on their right, right strings on their left, so it stays in the lane.
+            let blockHalf = laneWidth * 0.4
+            let x = note.string <= 2 ? centerX(note.string) + blockHalf + 6 : centerX(note.string) - blockHalf - 6 - pill.width
+            let clampedX = min(max(g.lane.minX, x), g.lane.maxX - pill.width)
+            let rect = CGRect(x: clampedX, y: bottom - 16 - pill.height / 2, width: pill.width, height: pill.height)
+            context.fill(Path(roundedRect: rect, cornerRadius: pill.height / 2),
+                         with: .color(isNext ? .white : .white.opacity(0.18)))
+            context.draw(text, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+        }
     }
 
     // MARK: Hit line
