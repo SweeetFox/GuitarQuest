@@ -41,13 +41,21 @@ enum LevelScale {
 /// It removes handling rumble and air-conditioning hum below `cutoff` before gating. Analysis queue only.
 struct InputConditioner {
     var gain: Float
+    /// Low-end compensation for speaker mode. Apple's voice processing (`.voiceChat` echo cancellation) rolls
+    /// off the bass, so the low E string's 82 Hz fundamental arrives weak. This +6 dB low shelf (corner
+    /// ≈ 140 Hz) restores 70–130 Hz before onset detection and YIN. It only changes the tonal balance; every
+    /// level gate stays relative to the (equally boosted) background, so room silence still doesn't trigger.
+    var lowShelfEnabled = false
     private let pole: Float
     private var previousInput: Float = 0
     private var previousOutput: Float = 0
+    private let shelf: Biquad
+    private var shelfState = (x1: Float(0), x2: Float(0), y1: Float(0), y2: Float(0))
 
     init(sampleRate: Double, cutoff: Double = 45, gain: Float = 1) {
         pole = Float(exp(-2 * .pi * cutoff / sampleRate))
         self.gain = gain
+        shelf = Biquad.lowShelf(sampleRate: sampleRate, corner: 140, gainDB: 6)
     }
 
     mutating func process(_ samples: [Float]) -> [Float] {
@@ -55,16 +63,60 @@ struct InputConditioner {
         var x1 = previousInput, y1 = previousOutput
         let r = pole
         let g = gain
+        let useShelf = lowShelfEnabled
+        var s = shelfState
+        let c = shelf
         for i in samples.indices {
             let x = samples[i]
-            let y = x - x1 + r * y1      // filter state stays pre-gain
+            var y = x - x1 + r * y1      // high-pass state stays pre-shelf, pre-gain
             x1 = x
             y1 = y
+            if useShelf {
+                let shelved = c.b0 * y + c.b1 * s.x1 + c.b2 * s.x2 - c.a1 * s.y1 - c.a2 * s.y2
+                s = (x1: y, x2: s.x1, y1: shelved, y2: s.y1)
+                y = shelved
+            }
             output[i] = y * g
         }
         previousInput = x1
         previousOutput = y1.isFinite ? y1 : 0
+        shelfState = s.y1.isFinite && s.y2.isFinite ? s : (x1: 0, x2: 0, y1: 0, y2: 0)
         return output
+    }
+}
+
+/// Normalised biquad coefficients (a0 = 1).
+struct Biquad {
+    let b0, b1, b2, a1, a2: Float
+
+    /// RBJ audio-EQ-cookbook low shelf, slope 1.
+    static func lowShelf(sampleRate: Double, corner: Double, gainDB: Double) -> Biquad {
+        let a = pow(10, gainDB / 40)
+        let w0 = 2 * Double.pi * corner / sampleRate
+        let cosW = cos(w0)
+        let alpha = sin(w0) / 2 * 2.0.squareRoot()
+        let twoSqrtAAlpha = 2 * a.squareRoot() * alpha
+        let b0 = a * ((a + 1) - (a - 1) * cosW + twoSqrtAAlpha)
+        let b1 = 2 * a * ((a - 1) - (a + 1) * cosW)
+        let b2 = a * ((a + 1) - (a - 1) * cosW - twoSqrtAAlpha)
+        let a0 = (a + 1) + (a - 1) * cosW + twoSqrtAAlpha
+        let a1 = -2 * ((a - 1) + (a + 1) * cosW)
+        let a2 = (a + 1) + (a - 1) * cosW - twoSqrtAAlpha
+        return Biquad(b0: Float(b0 / a0), b1: Float(b1 / a0), b2: Float(b2 / a0),
+                      a1: Float(a1 / a0), a2: Float(a2 / a0))
+    }
+
+    /// Magnitude response in dB at `frequency` (for tests).
+    func gainDB(at frequency: Double, sampleRate: Double) -> Double {
+        let w = 2 * Double.pi * frequency / sampleRate
+        func magnitude(_ c0: Double, _ c1: Double, _ c2: Double) -> Double {
+            let re = c0 + c1 * cos(w) + c2 * cos(2 * w)
+            let im = -(c1 * sin(w) + c2 * sin(2 * w))
+            return (re * re + im * im).squareRoot()
+        }
+        let numerator = magnitude(Double(b0), Double(b1), Double(b2))
+        let denominator = magnitude(1, Double(a1), Double(a2))
+        return 20 * log10(numerator / max(1e-12, denominator))
     }
 }
 

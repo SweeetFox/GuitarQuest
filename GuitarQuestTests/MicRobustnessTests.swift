@@ -211,6 +211,103 @@ final class MicRobustnessTests: XCTestCase {
         XCTAssertEqual(judge.register(beat: 0, chroma: em, pitch: nil, clearsChordGate: true)?.rating, .perfect)
     }
 
+    // MARK: Exact string / octave
+
+    /// A pluck with explicit harmonic amplitudes (index 0 = fundamental).
+    private func pluck(_ frequency: Double, harmonics: [Double], count: Int, amplitude: Double) -> [Float] {
+        var out = [Float](repeating: 0, count: count)
+        for (index, weight) in harmonics.enumerated() {
+            let h = Double(index + 1)
+            let decay = 1.2 + 0.5 * h
+            for n in 0..<count {
+                let t = Double(n) / sampleRate
+                out[n] += Float(amplitude * weight * sin(2 * .pi * frequency * h * t + 0.3 * h) * exp(-t * decay))
+            }
+        }
+        return out
+    }
+
+    /// Detects one pluck placed at 1.0 s and grades it against "6th string, open" (E2, MIDI 40) at 120 BPM.
+    @MainActor
+    private func gradeAgainstLowE(_ wave: [Float], lowEndBoost: Bool = false,
+                                  file: StaticString = #filePath, line: UInt = #line) throws -> (DetectedStrum, HitRating?) {
+        let base = 200.0
+        let total = Int(2 * sampleRate)
+        var signal = noise(total, amplitude: 0.000_3)
+        let start = Int(1.0 * sampleRate)
+        for i in wave.indices where start + i < total { signal[start + i] += wave[i] }
+        let detector = StrumDetector(sampleRate: sampleRate)
+        detector.lowEndBoost = lowEndBoost
+        let found = detections(in: signal, detector: detector, baseSeconds: base)
+        XCTAssertEqual(found.count, 1, "detections: \(found.map(\.pitch))", file: file, line: line)
+        let heard = try XCTUnwrap(found.first, file: file, line: line)
+        var judge = singleNoteJudge(string: 0)
+        let rating = judge.register(beat: (heard.hostSeconds - base) / 0.5, chroma: heard.chroma, pitch: heard.pitch,
+                                    clearsChordGate: heard.clearsChordGate, pitchOctaveBelow: heard.pitchOctaveBelow)?.rating
+        return (heard, rating)
+    }
+
+    @MainActor
+    func testLowETargetAcceptsLowEEvenWithWeakFundamentalButRejectsHighE() throws {
+        let count = Int(0.9 * sampleRate)
+        let normal = (1...8).map { 1 / Double($0) }
+        // Low E through a bass-shy phone path: the 82 Hz fundamental and odd harmonics almost gone, the 2nd harmonic
+        // (E3, 165 Hz) dominant. Plain YIN reads this as E3.
+        let bassShy: [Double] = [0.03, 1, 0.08, 0.5, 0.04, 0.2, 0.02, 0.1]
+
+        for boost in [false, true] {
+            let (lowE, lowERating) = try gradeAgainstLowE(pluck(82.41, harmonics: bassShy, count: count, amplitude: 0.01),
+                                                          lowEndBoost: boost)
+            let heardLow = [lowE.pitch, lowE.pitchOctaveBelow].compactMap { $0 }
+                .contains { abs(1200 * log2($0 / 82.41)) < 50 }
+            XCTAssertTrue(heardLow, "E2 not recovered (boost \(boost)): pitch \(String(describing: lowE.pitch)), " +
+                          "below \(String(describing: lowE.pitchOctaveBelow))")
+            XCTAssertEqual(lowERating, .perfect, "weak-fundamental low E should be PERFECT (boost \(boost))")
+
+            // 1st string open, E4 (two octaves up): same pitch class, wrong string.
+            let (highE, highERating) = try gradeAgainstLowE(pluck(329.63, harmonics: normal, count: count, amplitude: 0.006),
+                                                            lowEndBoost: boost)
+            XCTAssertEqual(highE.pitch ?? 0, 329.63, accuracy: 3)
+            XCTAssertEqual(highERating, .wrongChord, "E4 must not pass as E2 (boost \(boost))")
+
+            // 4th string 2nd fret, E3 (one octave up, a real note): no evidence of a lower fundamental.
+            let (e3, e3Rating) = try gradeAgainstLowE(pluck(164.81, harmonics: normal, count: count, amplitude: 0.006),
+                                                      lowEndBoost: boost)
+            XCTAssertNil(e3.pitchOctaveBelow, "a real E3 must not be 'corrected' to E2")
+            XCTAssertEqual(e3Rating, .wrongChord)
+        }
+
+        // And a normal, healthy low E is of course PERFECT.
+        let (_, rating) = try gradeAgainstLowE(pluck(82.41, harmonics: normal, count: count, amplitude: 0.006))
+        XCTAssertEqual(rating, .perfect)
+    }
+
+    func testExactNoteMatchingRules() {
+        let lowE = ChordTarget(note: 40)                                  // 6th string open
+        let flat = [Float](repeating: 0.5, count: 12)
+        XCTAssertEqual(lowE.midi, 40)
+        XCTAssertTrue(ChordRecognizer.noteMatch(frequency: 82.4, chroma: flat, expected: lowE)?.matched == true)
+        XCTAssertTrue(ChordRecognizer.noteMatch(frequency: 80.5, chroma: flat, expected: lowE)?.matched == true,
+                      "≈ 40 cents flat still counts (guitar slightly out of tune)")
+        XCTAssertFalse(ChordRecognizer.noteMatch(frequency: 87.3, chroma: flat, expected: lowE)?.matched ?? true,
+                       "F2, the next fret, is a wrong note")
+        XCTAssertFalse(ChordRecognizer.noteMatch(frequency: 329.63, chroma: flat, expected: lowE)?.matched ?? true,
+                       "E4 (1st string) is not E2")
+        XCTAssertEqual(ChordRecognizer.noteMatch(frequency: 329.63, chroma: flat, expected: lowE)?.bestID, "E4")
+        XCTAssertFalse(ChordRecognizer.noteMatch(frequency: 164.81, chroma: flat, expected: lowE)?.matched ?? true,
+                       "E3 without octave evidence is not E2")
+        XCTAssertTrue(ChordRecognizer.noteMatch(frequency: 164.81, octaveBelow: 82.4, chroma: flat,
+                                                expected: lowE)?.matched == true)
+        XCTAssertFalse(ChordRecognizer.noteMatch(frequency: 329.63, octaveBelow: 164.81, chroma: flat,
+                                                 expected: lowE)?.matched ?? true, "never more than one octave")
+        XCTAssertNil(ChordRecognizer.noteMatch(frequency: nil, chroma: flat, expected: lowE),
+                     "chroma can't tell octaves apart, so an exact target is not graded without a pitch")
+
+        // A generic note with no octave keeps the any-octave rule.
+        let anyE = ChordTarget(id: "E", root: .e, tones: [.e])
+        XCTAssertTrue(ChordRecognizer.noteMatch(frequency: 329.63, chroma: flat, expected: anyE)?.matched == true)
+    }
+
     // MARK: Chroma confidence
 
     func testNoisyChromaAndLoneBassNoteAreNotAChord() {

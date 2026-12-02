@@ -285,6 +285,8 @@ final class PlayAlongSession {
         let detector = StrumDetector(sampleRate: format.sampleRate, gain: MicSensitivity.gain(for: micSensitivity),
                                      bleedGate: bleedGate)
         detector.meterShowsNoteThreshold = isSingleNoteChart
+        // Voice processing (speaker mode) rolls off the bass: give the low strings back ~5 dB.
+        detector.lowEndBoost = echoCancellationActive
         self.detector = detector
         try microphone.install(on: engine) { [weak self] samples, hostTime in
             // Runs on the analysis queue.
@@ -363,7 +365,8 @@ final class PlayAlongSession {
         for strum in strums {
             let beat = clock.beatForMicrophone(hostSeconds: strum.hostSeconds)
             if let judgement = judge.register(beat: beat, chroma: strum.chroma, pitch: strum.pitch,
-                                              clearsChordGate: strum.clearsChordGate) {
+                                              clearsChordGate: strum.clearsChordGate,
+                                              pitchOctaveBelow: strum.pitchOctaveBelow) {
                 apply(judgement)
             }
         }

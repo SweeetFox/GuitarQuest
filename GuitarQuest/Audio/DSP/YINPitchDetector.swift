@@ -109,4 +109,30 @@ final class YINPitchDetector {
 
         return PitchEstimate(frequency: sampleRate / period, confidence: Double(max(0, 1 - b)), rms: rms)
     }
+
+    /// How periodic the *last estimated frame* is at `frequency`'s period: the smallest CMNDF value within
+    /// ±2 lags (0 = perfectly periodic, ≥ 1 = not at all). nil if that period is outside the analysed range.
+    /// Call right after `estimate`, before analysing another frame.
+    func aperiodicity(atFrequency frequency: Double) -> Float? {
+        guard frequency > 0 else { return nil }
+        let lag = Int((sampleRate / frequency).rounded())
+        guard lag - 2 >= 1, lag + 2 < maxLag else { return nil }
+        return cmnd[(lag - 2)...(lag + 2)].min()
+    }
+
+    /// Hann-windowed Goertzel power at one frequency. Used for harmonic evidence, so only ratios matter.
+    static func bandPower(_ samples: [Float], frequency: Double, sampleRate: Double) -> Float {
+        let count = samples.count
+        guard count > 1, frequency > 0 else { return 0 }
+        let coefficient = 2 * cos(2 * Double.pi * frequency / sampleRate)
+        var s1 = 0.0, s2 = 0.0
+        let denominator = Double(count - 1)
+        for (index, sample) in samples.enumerated() {
+            let window = 0.5 * (1 - cos(2 * Double.pi * Double(index) / denominator))
+            let s = Double(sample) * window + coefficient * s1 - s2
+            s2 = s1
+            s1 = s
+        }
+        return Float(max(0, s1 * s1 + s2 * s2 - coefficient * s1 * s2))
+    }
 }

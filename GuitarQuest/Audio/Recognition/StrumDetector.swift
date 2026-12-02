@@ -12,6 +12,10 @@ struct DetectedStrum: Sendable {
     let pitch: Double?
     /// Loud enough to count as a full strum. Below this it may only be graded against single-note targets.
     let clearsChordGate: Bool
+    /// `pitch / 2`, but only when the sound carries real evidence of that lower fundamental: periodic at the
+    /// lower period *and* energy at the lower fundamental or its 3rd harmonic. This is the classic YIN octave slip
+    /// on a low E whose 82 Hz fundamental the phone barely picks up. Never more than one octave.
+    var pitchOctaveBelow: Double? = nil
 }
 
 /// Combines onset detection (short frames, precise timing) with chroma and pitch analysis (a long frame starting
@@ -32,8 +36,10 @@ final class StrumDetector {
     /// Absolute floor for a strum's peak, post-gain (≈ −48 dBFS). The Mic Sensitivity slider effectively moves
     /// it: at the default +6 dB it corresponds to ≈ −54 dBFS at the mic.
     static let minimumPeak: Float = 0.004
-    /// Single plucked string: ≈ −58 dBFS post-gain (≈ −64 dBFS at the mic by default).
-    static let singleNoteMinimumPeak: Float = 0.001_2
+    /// Single plucked string: ≈ −63 dBFS post-gain (≈ −69 dBFS at the mic by default). Lowered from 0.0012 so
+    /// the low E, whose energy sits where the iPhone mic path is weakest, still triggers. Silence is kept out
+    /// by the relative background gate, not by this floor.
+    static let singleNoteMinimumPeak: Float = 0.000_7
     /// A pluck's attack must still clearly rise out of the background (≈ 5 dB).
     static let singleNoteBackgroundRatio: Float = 1.8
     /// Used instead of `SpeakerBleedGate.safetyFactor` for notes. Pitch matching does the rest: bleed of the
@@ -41,10 +47,18 @@ final class StrumDetector {
     static let singleNoteBleedFactor: Float = 1.4
     /// Peak is measured over this long after the onset.
     static let peakWindow: Double = 0.08
-    /// Pitch is measured starting this long after the onset, past the pick noise.
-    static let pitchDelay: Double = 0.025
+    /// YIN runs on a ~59 ms window (enough for ~5 cycles of the 82 Hz low E) starting at each of these delays
+    /// after the onset, and keeps the most confident result. So the window covers 20–110 ms, past the pick noise,
+    /// and a low string has time to settle.
+    static let pitchDelays: [Double] = [0.020, 0.035, 0.050]
     /// Minimum YIN confidence for a pitch to be reported.
     static let minimumPitchConfidence: Double = 0.7
+    /// Octave-below evidence: (power at f/2 + power at 1.5·f) ÷ power at f. A real E2 heard as E3 scores
+    /// ≈ 0.007 in simulation, while E3 next to a ringing open A scores ≈ 0.002 and a pure E3 or E4 scores 0.
+    static let octaveBelowEvidence: Float = 0.004
+    /// …and the frame must also be periodic at the lower period (YIN CMNDF there). E2 heard as E3 gives ≈ 0.001,
+    /// E3 next to a ringing open A gives ≈ 0.18.
+    static let octaveBelowMaxAperiodicity: Float = 0.1
 
     let sampleRate: Double
     let bleedGate: SpeakerBleedGate?
@@ -104,6 +118,12 @@ final class StrumDetector {
         set { conditioner.gain = newValue }
     }
 
+    /// +6 dB low shelf for speaker mode (voice processing rolls off the bass). See `InputConditioner`.
+    var lowEndBoost: Bool {
+        get { conditioner.lowShelfEnabled }
+        set { conditioner.lowShelfEnabled = newValue }
+    }
+
     var onsetSensitivity: Float {
         get { onsetDetector.sensitivity }
         set { onsetDetector.sensitivity = newValue }
@@ -154,11 +174,11 @@ final class StrumDetector {
                 let peak = peakLevel(after: pending.index)
                 guard peak > noteThreshold(background: pending.background, atSeconds: time, gain: gain) else { continue }
                 let isStrum = peak > chordThreshold(background: pending.background, atSeconds: time, gain: gain)
-                let pitch = measurePitch(in: frame.samples, frameStart: frame.start, onset: pending.index)
+                let measured = measurePitch(in: frame.samples, frameStart: frame.start, onset: pending.index)
                 // Only a strum, or a clearly pitched note, tells the bleed gate "the user is playing now".
-                if isStrum || pitch != nil { bleedGate?.noteStrum(at: time) }
-                detections.append(DetectedStrum(hostSeconds: time, chroma: chroma, peak: peak, pitch: pitch,
-                                                clearsChordGate: isStrum))
+                if isStrum || measured != nil { bleedGate?.noteStrum(at: time) }
+                detections.append(DetectedStrum(hostSeconds: time, chroma: chroma, peak: peak, pitch: measured?.pitch,
+                                                clearsChordGate: isStrum, pitchOctaveBelow: measured?.octaveBelow))
             }
         }
         return detections
@@ -182,16 +202,36 @@ final class StrumDetector {
         return level
     }
 
-    /// YIN on a peak-normalised window starting `pitchDelay` after the onset.
-    private func measurePitch(in frame: [Float], frameStart: Int, onset: Int) -> Double? {
-        let begin = max(0, onset + Int(Self.pitchDelay * sampleRate) - frameStart)
+    /// Most confident YIN pitch over several post-onset windows, plus a guarded one-octave-down alternative.
+    private func measurePitch(in frame: [Float], frameStart: Int, onset: Int) -> (pitch: Double, octaveBelow: Double?)? {
         let size = pitchDetector.frameSize
-        guard begin + size <= frame.count else { return nil }
-        let window = TunerEngine.peakNormalized(Array(frame[begin ..< begin + size]))
-        guard let estimate = pitchDetector.estimate(window), estimate.confidence >= Self.minimumPitchConfidence else {
-            return nil
+        var best: (begin: Int, estimate: PitchEstimate, aperiodicityBelow: Float?)?
+        for delay in Self.pitchDelays {
+            let begin = max(0, onset + Int(delay * sampleRate) - frameStart)
+            guard begin + size <= frame.count else { continue }
+            let window = TunerEngine.peakNormalized(Array(frame[begin ..< begin + size]))
+            guard let estimate = pitchDetector.estimate(window), estimate.confidence >= Self.minimumPitchConfidence
+            else { continue }
+            if best == nil || estimate.confidence > best!.estimate.confidence {
+                // Read now: the next `estimate` call overwrites the detector's CMNDF.
+                best = (begin: begin, estimate: estimate,
+                        aperiodicityBelow: pitchDetector.aperiodicity(atFrequency: estimate.frequency / 2))
+            }
         }
-        return estimate.frequency
+        guard let chosen = best else { return nil }
+
+        let frequency = chosen.estimate.frequency
+        var octaveBelow: Double?
+        if let aperiodicity = chosen.aperiodicityBelow, aperiodicity <= Self.octaveBelowMaxAperiodicity {
+            let window = Array(frame[chosen.begin ..< chosen.begin + size])
+            let atPitch = YINPitchDetector.bandPower(window, frequency: frequency, sampleRate: sampleRate)
+            let below = YINPitchDetector.bandPower(window, frequency: frequency / 2, sampleRate: sampleRate)
+            let oddHarmonic = YINPitchDetector.bandPower(window, frequency: frequency * 1.5, sampleRate: sampleRate)
+            if atPitch > 0, (below + oddHarmonic) / atPitch >= Self.octaveBelowEvidence {
+                octaveBelow = frequency / 2
+            }
+        }
+        return (frequency, octaveBelow)
     }
 
     private func peakLevel(after onset: Int) -> Float {

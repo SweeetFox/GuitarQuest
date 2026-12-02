@@ -89,7 +89,10 @@ struct PerformanceJudge {
     /// - Parameters:
     ///   - pitch: YIN fundamental of the pluck, if it was clearly pitched. Single-note targets are graded on this.
     ///   - clearsChordGate: loud enough for a full strum. Quieter onsets can only hit single-note targets.
-    mutating func register(beat: Double, chroma: [Float], pitch: Double? = nil, clearsChordGate: Bool = true) -> Judgement? {
+    ///   - pitchOctaveBelow: the detector's guarded one-octave-down alternative (weak low-E fundamental).
+    ///     Single notes with a known string and fret must match their exact octave.
+    mutating func register(beat: Double, chroma: [Float], pitch: Double? = nil, clearsChordGate: Bool = true,
+                           pitchOctaveBelow: Double? = nil) -> Judgement? {
         let window = TimingWindow.almost / secondsPerBeat
         var bestIndex: Int?
         var bestDistance = Double.greatestFiniteMagnitude
@@ -113,7 +116,8 @@ struct PerformanceJudge {
             match = nil
         } else if target.expected.isSingleNote {
             // Unpitched onsets (drum/click bleed, pick scrapes) neither score nor use up the note.
-            guard let noteResult = ChordRecognizer.noteMatch(frequency: pitch, chroma: chroma, expected: target.expected)
+            guard let noteResult = ChordRecognizer.noteMatch(frequency: pitch, octaveBelow: pitchOctaveBelow,
+                                                             chroma: chroma, expected: target.expected)
             else { return nil }
             match = noteResult
         } else {

@@ -5,13 +5,17 @@ struct ChordTarget: Hashable, Sendable {
     let id: String
     let root: PitchClass
     let tones: Set<PitchClass>
+    /// Exact MIDI note for single notes with a known string and fret (e.g. 6th string open = 40, E2).
+    /// nil means "this pitch class in any octave".
+    let midi: Int?
 
     var isSingleNote: Bool { tones.count == 1 }
 
-    init(id: String, root: PitchClass, tones: Set<PitchClass>) {
+    init(id: String, root: PitchClass, tones: Set<PitchClass>, midi: Int? = nil) {
         self.id = id
         self.root = root
         self.tones = tones
+        self.midi = midi
     }
 
     /// A chord shape played in `tuning`. A half-step-down tuning shifts every sounding pitch class by −1.
@@ -20,13 +24,16 @@ struct ChordTarget: Hashable, Sendable {
         id = shape.id
         root = shape.root.transposed(by: shift)
         tones = Set(shape.chordTones.map { $0.transposed(by: shift) })
+        midi = nil
     }
 
+    /// A note on a specific string and fret: graded on its exact octave.
     init(note midi: Int) {
         let pitchClass = MIDINote.pitchClass(of: midi)
         id = MIDINote.name(of: midi)
         root = pitchClass
         tones = [pitchClass]
+        self.midi = midi
     }
 
     /// Binary template with the root emphasised.
@@ -114,24 +121,52 @@ enum ChordRecognizer {
                                 bestScore: bestScore, missingTones: matched ? [] : missing, extraTones: matched ? [] : extra)
     }
 
+    /// How far (in semitones) a detected pitch may be from an exact target and still count: covers a guitar
+    /// that is up to ~60 cents out of tune, but rejects the neighbouring fret (100 cents away).
+    static let exactNoteTolerance: Double = 0.6
+
     /// Single-note targets: grade on the measured fundamental, not on chord completeness.
     ///
-    /// - With a YIN pitch: correct if it rounds to the expected pitch class (any octave, so a YIN octave slip or
-    ///   the same note on another string still counts). A clearly different pitch is a wrong note.
-    /// - Without one: fall back to chroma. A clear match counts.
-    /// - Returns nil when there's no pitch evidence at all (drum or click bleed, pick noise). The caller should
-    ///   ignore such an onset rather than grade it, so it can't use up the target before the real pluck arrives.
-    static func noteMatch(frequency: Double?, chroma: [Float], expected: ChordTarget) -> ChordMatchResult? {
-        if let frequency, frequency > 0 {
-            let midi = Int(MIDINote.midiValue(for: frequency).rounded())
-            let heard = MIDINote.pitchClass(of: midi)
-            let matched = heard == expected.root
-            return ChordMatchResult(matched: matched, expectedScore: matched ? 1 : 0,
-                                    bestID: matched ? expected.id : MIDINote.name(of: midi), bestScore: 1,
-                                    missingTones: matched ? [] : [expected.root], extraTones: matched ? [] : [heard])
+    /// - Target with a known string and fret (`expected.midi`): the pitch must be that exact note, in that octave.
+    ///   6th string open (E2, MIDI 40) is *not* matched by the 1st string open (E4, MIDI 64).
+    ///   `octaveBelow` is the detector's guarded "YIN locked onto the 2nd harmonic" alternative (see
+    ///   `StrumDetector`). It is only ever one octave down, so E4 can never become E2.
+    /// - Generic note target without an octave (`midi == nil`): any octave of the pitch class counts.
+    /// - No pitch at all: generic targets fall back to chroma. Exact targets return nil, because chroma can't
+    ///   tell octaves apart. nil means "ignore this onset" (drum or click bleed, pick noise), so it can't use up
+    ///   the target before the real pluck arrives.
+    static func noteMatch(frequency: Double?, octaveBelow: Double? = nil, chroma: [Float],
+                          expected: ChordTarget) -> ChordMatchResult? {
+        guard let frequency, frequency > 0 else {
+            guard expected.midi == nil else { return nil }
+            let fromChroma = evaluate(chroma: chroma, expected: expected, candidates: [])
+            return fromChroma.matched ? fromChroma : nil
         }
-        let fromChroma = evaluate(chroma: chroma, expected: expected, candidates: [])
-        return fromChroma.matched ? fromChroma : nil
+
+        let heardValue = MIDINote.midiValue(for: frequency)
+        if let target = expected.midi {
+            if abs(heardValue - Double(target)) <= exactNoteTolerance {
+                return noteResult(matched: true, heardMidi: target, expected: expected)
+            }
+            if let octaveBelow, octaveBelow > 0,
+               abs(MIDINote.midiValue(for: octaveBelow) - Double(target)) <= exactNoteTolerance {
+                return noteResult(matched: true, heardMidi: target, expected: expected)
+            }
+            return noteResult(matched: false, heardMidi: Int(heardValue.rounded()), expected: expected)
+        }
+
+        let heardMidi = Int(heardValue.rounded())
+        return noteResult(matched: MIDINote.pitchClass(of: heardMidi) == expected.root, heardMidi: heardMidi,
+                          expected: expected)
+    }
+
+    private static func noteResult(matched: Bool, heardMidi: Int, expected: ChordTarget) -> ChordMatchResult {
+        let heard = MIDINote.pitchClass(of: heardMidi)
+        // "Heard E4" (with the octave) makes a wrong-string pluck obvious.
+        return ChordMatchResult(matched: matched, expectedScore: matched ? 1 : 0,
+                                bestID: matched ? expected.id : MIDINote.name(of: heardMidi), bestScore: 1,
+                                missingTones: matched ? [] : [expected.root],
+                                extraTones: matched || heard == expected.root ? [] : [heard])
     }
 
     /// Single notes: the expected pitch class must be (close to) the strongest bin. Harmonics put energy on the
