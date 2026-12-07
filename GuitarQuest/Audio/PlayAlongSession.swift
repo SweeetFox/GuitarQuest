@@ -60,6 +60,12 @@ final class PlayAlongSession {
     private(set) var echoCancellationActive = false
     /// Mic Boost / Sensitivity slider (0…1), shared with the Tuner.
     private(set) var micSensitivity: Double = MicSensitivity.stored
+    /// Audio path this session uses. Calibration is stored per path.
+    private(set) var audioPath: AudioPathKind = .speaker
+    /// Saved sound-check calibration for `audioPath`, if any.
+    private(set) var calibration: MicCalibration?
+    /// The running pre-lesson sound check, if any.
+    private(set) var soundCheck: SoundCheck?
 
     @ObservationIgnored private let engine: AVAudioEngine
     @ObservationIgnored private let player: BackingTrackPlayer
@@ -67,6 +73,7 @@ final class PlayAlongSession {
     /// Used only on `microphone.queue` once installed.
     @ObservationIgnored private var detector: StrumDetector?
     @ObservationIgnored private var outputTapInstalled = false
+    @ObservationIgnored private let calibrationStore = MicCalibrationStore()
     @ObservationIgnored private var judge: PerformanceJudge?
     @ObservationIgnored private var clock: SongClock?
     @ObservationIgnored private var songStartBeat: Double = 0
@@ -143,6 +150,9 @@ final class PlayAlongSession {
             try audio.configure(for: .playAlong(echoCancellation: useEchoCancellation))
             // Voice processing must be switched on while the engine is stopped and before the graph is connected.
             if useEchoCancellation { setEchoCancellation(true) } else { echoCancellationActive = false }
+            audioPath = echoCancellationActive ? .speakerWithEchoCancellation
+                : (audio.outputIsOpenAir ? .speaker : .headphones)
+            calibration = calibrationStore.load(audioPath)
             try player.load(chart)
             if granted {
                 try installMicrophone()
@@ -159,6 +169,7 @@ final class PlayAlongSession {
 
     func start(fromBeat beat: Double = 0) async {
         guard state == .ready || state == .finished else { return }
+        if soundCheck != nil { finishSoundCheck(save: false) }
         let fromBeat = max(0, beat)
         let countIn = fromBeat <= 0 ? max(chart.leadInBeats, Double(chart.beatsPerBar)) : Double(chart.beatsPerBar)
         let options = AccompanimentOptions(startBeat: fromBeat, countInBeats: countIn, rate: rate, metronome: metronomeOn,
@@ -261,6 +272,51 @@ final class PlayAlongSession {
         microphone.queue.async { detector?.gain = gain }
     }
 
+    // MARK: Sound check & calibration
+
+    /// Show the sound check automatically before playing: grading is on and this audio path was never calibrated.
+    var needsSoundCheck: Bool { gradingEnabled && calibration == nil }
+
+    /// Starts the pre-lesson "pluck each string once" check, in this session's exact audio mode
+    /// (same engine, same echo cancellation and low-end boost, same detector and grading rules).
+    func beginSoundCheck() {
+        guard gradingEnabled, state == .ready || state == .finished else { return }
+        do {
+            if !engine.isRunning {          // the mic only delivers audio while the engine runs
+                engine.prepare()
+                try engine.start()
+            }
+        } catch {
+            return
+        }
+        soundCheck = SoundCheck(chart: chart)
+        let detector = self.detector
+        microphone.queue.async { detector?.isMeasuring = true }
+    }
+
+    /// Ends the check. With `save`, stores and applies the measured calibration (if anything was verified).
+    func finishSoundCheck(save: Bool) {
+        if save, let measured = soundCheck?.makeCalibration() {
+            calibration = measured
+            calibrationStore.save(measured, for: audioPath)
+        }
+        soundCheck = nil
+        let floors = calibration.map { (note: $0.noteFloorRaw, chord: $0.chordFloorRaw) }
+        let detector = self.detector
+        microphone.queue.async {
+            detector?.isMeasuring = false
+            detector?.calibratedFloors = floors
+        }
+    }
+
+    /// Forget this audio path's calibration and go back to the built-in thresholds.
+    func resetCalibration() {
+        calibrationStore.reset(audioPath)
+        calibration = nil
+        let detector = self.detector
+        microphone.queue.async { detector?.calibratedFloors = nil }
+    }
+
     /// Single-note charts played out loud: duck the synth guide note and drums (see `BackingTrackPlayer`).
     private func updateGuideDucking() {
         player.setSpeakerSafeGuide(gradingEnabled && isSingleNoteChart && AudioSessionManager.shared.outputIsOpenAir)
@@ -287,6 +343,9 @@ final class PlayAlongSession {
         detector.meterShowsNoteThreshold = isSingleNoteChart
         // Voice processing (speaker mode) rolls off the bass: give the low strings back ~5 dB.
         detector.lowEndBoost = echoCancellationActive
+        if let calibration {
+            detector.calibratedFloors = (note: calibration.noteFloorRaw, chord: calibration.chordFloorRaw)
+        }
         self.detector = detector
         try microphone.install(on: engine) { [weak self] samples, hostTime in
             // Runs on the analysis queue.
@@ -294,8 +353,11 @@ final class PlayAlongSession {
             let chroma = detector.latestChroma
             let level = detector.latestLevel
             let threshold = detector.latestThreshold
+            let backgroundRaw = detector.latestBackground / max(detector.gain, 1e-6)
+            let gain = detector.gain
             Task { @MainActor in
                 self?.receive(strums, chroma: chroma, level: level, threshold: threshold)
+                self?.feedSoundCheck(strums, backgroundRaw: backgroundRaw, gain: gain)
             }
         }
         installOutputTap(feeding: bleedGate)
@@ -348,6 +410,13 @@ final class PlayAlongSession {
             input.isVoiceProcessingBypassed = false
         }
         echoCancellationActive = enabled && input.isVoiceProcessingEnabled
+    }
+
+    /// While the sound check is open (before the run starts), every detection goes to it instead of the judge.
+    private func feedSoundCheck(_ strums: [DetectedStrum], backgroundRaw: Float, gain: Float) {
+        guard let soundCheck, !isRunning else { return }
+        soundCheck.noteBackground(raw: backgroundRaw)
+        for strum in strums { soundCheck.handle(strum, gain: gain) }
     }
 
     private func receive(_ strums: [DetectedStrum], chroma: [Float], level: Float, threshold: Float) {

@@ -60,10 +60,28 @@ final class StrumDetector {
     /// E3 next to a ringing open A gives ≈ 0.18.
     static let octaveBelowMaxAperiodicity: Float = 0.1
 
+    /// During the pre-lesson sound check the absolute floor drops to this (post-gain), so even a quiet pluck is
+    /// detected and *measured*. The relative background gate still keeps room noise out.
+    static let soundCheckMinimumPeak: Float = 0.000_2
+
     let sampleRate: Double
     let bleedGate: SpeakerBleedGate?
     /// Show the note-level threshold on the meter (riff and single-note charts).
     var meterShowsNoteThreshold = false
+    /// Raw (pre-gain) floors measured by the sound check (`MicCalibration`). nil uses the built-in defaults.
+    /// Stored pre-gain, so moving the Mic Sensitivity slider afterwards still behaves as expected.
+    var calibratedFloors: (note: Float, chord: Float)?
+    /// Sound-check mode: accept quieter plucks so their level can be measured.
+    var isMeasuring = false
+    /// Background (room + steady bleed) level of the latest buffer, post-gain. The sound check reads it.
+    private(set) var latestBackground: Float = 0
+
+    /// Absolute floors (post-gain) currently in force.
+    func floors(gain: Float) -> (note: Float, chord: Float) {
+        if isMeasuring { return (Self.soundCheckMinimumPeak, Self.minimumPeak) }
+        if let calibratedFloors { return (calibratedFloors.note * gain, calibratedFloors.chord * gain) }
+        return (Self.singleNoteMinimumPeak, Self.minimumPeak)
+    }
 
     private var conditioner: InputConditioner
     private var background = NoiseFloorTracker(fallTime: 0.15, riseDBPerSecond: 3, minimum: 0.000_05)
@@ -134,6 +152,9 @@ final class StrumDetector {
         anchorSeconds = HostClock.seconds(hostTime)
         let clean = conditioner.process(samples)
         let gain = max(conditioner.gain, 1e-6)
+        let activeFloors = floors(gain: gain)
+        // The onset detector's own gate only skips silence: keep it below whichever note floor is in force.
+        onsetDetector.noiseGateRMS = activeFloors.note * 0.5
 
         if let bleedGate {
             var rms: Float = 0
@@ -159,9 +180,10 @@ final class StrumDetector {
         }
 
         latestLevel = bufferPeak
-        latestThreshold = meterShowsNoteThreshold
-            ? noteThreshold(background: background.value, atSeconds: anchorSeconds, gain: gain)
-            : chordThreshold(background: background.value, atSeconds: anchorSeconds, gain: gain)
+        latestBackground = background.value
+        latestThreshold = meterShowsNoteThreshold || isMeasuring
+            ? noteThreshold(background: background.value, atSeconds: anchorSeconds, gain: gain, floor: activeFloors.note)
+            : chordThreshold(background: background.value, atSeconds: anchorSeconds, gain: gain, floor: activeFloors.chord)
 
         var detections: [DetectedStrum] = []
         while let frame = chromaFramer.nextFrame() {
@@ -172,8 +194,10 @@ final class StrumDetector {
                 pendingOnsets.removeFirst()
                 let time = seconds(forSample: pending.index)
                 let peak = peakLevel(after: pending.index)
-                guard peak > noteThreshold(background: pending.background, atSeconds: time, gain: gain) else { continue }
-                let isStrum = peak > chordThreshold(background: pending.background, atSeconds: time, gain: gain)
+                guard peak > noteThreshold(background: pending.background, atSeconds: time, gain: gain,
+                                           floor: activeFloors.note) else { continue }
+                let isStrum = peak > chordThreshold(background: pending.background, atSeconds: time, gain: gain,
+                                                    floor: activeFloors.chord)
                 let measured = measurePitch(in: frame.samples, frameStart: frame.start, onset: pending.index)
                 // Only a strum, or a clearly pitched note, tells the bleed gate "the user is playing now".
                 if isStrum || measured != nil { bleedGate?.noteStrum(at: time) }
@@ -185,8 +209,8 @@ final class StrumDetector {
     }
 
     /// Post-gain level a full strum must exceed at `seconds` (microphone host time).
-    private func chordThreshold(background: Float, atSeconds seconds: Double, gain: Float) -> Float {
-        var level = max(Self.minimumPeak, background * Self.backgroundRatio)
+    private func chordThreshold(background: Float, atSeconds seconds: Double, gain: Float, floor: Float) -> Float {
+        var level = max(floor, background * Self.backgroundRatio)
         if let bleedGate {
             level = max(level, bleedGate.expectedBleed(atMicrophoneTime: seconds) * bleedGate.safetyFactor * gain)
         }
@@ -194,8 +218,8 @@ final class StrumDetector {
     }
 
     /// Post-gain level a single plucked note must exceed.
-    private func noteThreshold(background: Float, atSeconds seconds: Double, gain: Float) -> Float {
-        var level = max(Self.singleNoteMinimumPeak, background * Self.singleNoteBackgroundRatio)
+    private func noteThreshold(background: Float, atSeconds seconds: Double, gain: Float, floor: Float) -> Float {
+        var level = max(floor, background * Self.singleNoteBackgroundRatio)
         if let bleedGate {
             level = max(level, bleedGate.expectedBleed(atMicrophoneTime: seconds) * Self.singleNoteBleedFactor * gain)
         }

@@ -61,7 +61,15 @@ struct ChordHighwayView: View {
                     .transition(.move(edge: .bottom))
                     .zIndex(1)
             }
+            if let session, let check = session.soundCheck {
+                SoundCheckOverlay(session: session, check: check,
+                                  onReady: { finishSoundCheck(session, save: true) },
+                                  onSkip: { finishSoundCheck(session, save: false) })
+                    .transition(.opacity)
+                    .zIndex(2)
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: session?.soundCheck == nil)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: result)
         .statusBarHidden()
         .task { await setUp() }
@@ -102,8 +110,14 @@ struct ChordHighwayView: View {
             if state == .finished { finishRun(session) }
         }
         .sheet(isPresented: $showSettings) {
-            PlayerSettingsSheet(session: session)
-                .presentationDetents([.medium, .large])
+            PlayerSettingsSheet(session: session) {
+                showSettings = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))     // let the sheet finish closing
+                    openSoundCheck()
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 
@@ -338,6 +352,14 @@ struct ChordHighwayView: View {
                     session.setMetronome(!session.metronomeOn)
                 }
                 Spacer(minLength: 4)
+                if session.gradingEnabled && !session.isRunning {
+                    // Verify the strings / recalibrate at any time before a run.
+                    Button(action: openSoundCheck) {
+                        Image(systemName: session.calibration == nil ? "ear.trianglebadge.exclamationmark" : "ear")
+                    }
+                    .buttonStyle(TactileIconButtonStyle(tone: session.calibration == nil ? .orange : .neutral, size: 44))
+                    .accessibilityLabel(Text(loc.t("soundcheck.title")))
+                }
                 Button { showSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                     .buttonStyle(TactileIconButtonStyle(tone: .neutral, size: 44))
                 playButton(session)
@@ -394,6 +416,22 @@ struct ChordHighwayView: View {
         session = newSession
         await newSession.prepare()
         Haptics.prepare()
+        // First time on this audio path (speaker / headphones): check the strings and calibrate before playing.
+        if newSession.state == .ready && newSession.needsSoundCheck {
+            newSession.beginSoundCheck()
+        }
+    }
+
+    /// Closes the sound check and rolls straight into the 1 · 2 · 3 · 4 count-in.
+    private func finishSoundCheck(_ session: PlayAlongSession, save: Bool) {
+        session.finishSoundCheck(save: save)
+        Task { await session.start() }
+    }
+
+    private func openSoundCheck() {
+        guard let session, session.state == .ready || session.state == .finished else { return }
+        result = nil
+        session.beginSoundCheck()
     }
 
     private func currentShape(_ session: PlayAlongSession) -> ChordShape? {
@@ -597,11 +635,13 @@ private struct StrumMeterBar: View {
 /// Mic sensitivity, latency calibration and detector info.
 private struct PlayerSettingsSheet: View {
     let session: PlayAlongSession
+    var onSoundCheck: () -> Void
     @Environment(LocalizationManager.self) private var loc
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if session.gradingEnabled { soundCheckCard }
                 MicSensitivityControl(title: loc.t("audio.sensitivity"), hint: loc.t("audio.sensitivityHint.player"),
                                       value: session.micSensitivity, level: session.inputMeter,
                                       threshold: session.thresholdMeter) { session.setMicSensitivity($0) }
@@ -611,6 +651,34 @@ private struct PlayerSettingsSheet: View {
             .padding(24)
         }
         .background(Palette.background)
+    }
+
+    /// Saved sound-check calibration for this speaker/headphone mode, with re-run and reset.
+    private var soundCheckCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(loc.t("soundcheck.title"), systemImage: "ear.fill")
+                .font(AppFont.headline)
+                .foregroundStyle(Palette.ink)
+            if let saved = session.calibration {
+                Text(loc.t("soundcheck.calibratedOn \(saved.date.formatted(date: .abbreviated, time: .shortened))"))
+                    .font(AppFont.caption)
+                    .foregroundStyle(Palette.inkSecondary)
+            } else {
+                Text(loc.t("soundcheck.notCalibrated"))
+                    .font(AppFont.caption)
+                    .foregroundStyle(Tone.orange.face)
+            }
+            HStack(spacing: 10) {
+                Button(loc.t("soundcheck.rerun"), action: onSoundCheck)
+                    .buttonStyle(.tactile(.blue, fullWidth: false))
+                    .disabled(session.isRunning)
+                if session.calibration != nil {
+                    Button(loc.t("soundcheck.reset")) { session.resetCalibration() }
+                        .buttonStyle(.tactile(.neutral, kind: .outlined, fullWidth: false))
+                }
+            }
+        }
+        .tactileCard()
     }
 
     private var calibration: some View {

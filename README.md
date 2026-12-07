@@ -60,6 +60,12 @@ These are synthetic signals. Real guitars, rooms and phone mics will need some o
 
 To browse every component, open `DesignSystem/Gallery/DesignSystemGallery.swift` in Previews. It has EN and RU variants.
 
+## Pre-lesson sound check & calibration
+- **What it checks:** before a graded run, the player asks you to pluck each open string the chart uses once. It reads the strings from the riff notes or chord voicings, so a low E / A drill asks for just those two.
+- **Where it runs:** inside the lesson's own `PlayAlongSession`, with the same engine, the same speaker voice-processing (echo cancellation) or headphone mode, the same low-end boost, and the same `StrumDetector` and exact-octave grading. A green row means the lesson will hear that string. Each row also shows the note and how many cents it is off, with a tune-up/down hint past ±20 ¢.
+- **What it saves:** a `MicCalibration`, stored per audio path (speaker with echo cancellation, plain speaker, headphones). The note floor is 30 % of your quietest verified pluck, at least 3× the measured room noise, and limited to ¼–3× the built-in floor. The strum floor scales with it. Levels are stored before gain, so the Mic sensitivity slider still applies.
+- **When it appears:** automatically the first time on an uncalibrated audio path. All strings green starts the 1 · 2 · 3 · 4 count-in by itself, and Skip keeps the old thresholds. Re-run it from the ear button or ⚙︎ (which also has Reset).
+
 ## Beginner path (Unit 0)
 - **Unit 0 "Absolute Beginner"** starts with Holding the Guitar (moved from Unit 1 by `SeedDataService`), then:
   1. **Reading the Screen**: illustrated cards for the strings, frets, strike line and count-in, plus a quiz.
